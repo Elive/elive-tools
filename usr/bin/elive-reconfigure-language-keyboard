@@ -84,6 +84,7 @@ main(){
             el_dependencies_install "gksu"
         else
             el_dependencies_install "pkexec"
+        fi
     fi
 
     # }}}

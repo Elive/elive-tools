@@ -31,10 +31,87 @@ waiter(){
 
     # make sure that dpkg/apt still not running
     if ((is_waiting)) ; then
+        [[ -t 1 ]] && echo -en "\r\033[K"
         unset is_waiting
         LC_ALL=C  sleep 4
         # recursively call it again
         $FUNCNAME
+    fi
+}
+
+run_apt(){
+    local -a extra_opts
+    if [[ "$tool" == "apt" && -t 1 ]] ; then
+        extra_opts=(-o Apt::Cmd::Disable-Script-Warning=true)
+    fi
+
+    if [[ -t 2 ]] && command -v perl >/dev/null 2>&1 ; then
+        local tmpdir fifo filter_pid ret tries=0
+        tmpdir="$(mktemp -d)" || { "/usr/bin/$tool" "$@"; return $?; }
+        fifo="$tmpdir/stderr.fifo"
+        if ! mkfifo "$fifo" ; then
+            rm -rf "$tmpdir"
+            "/usr/bin/$tool" "$@"
+            return $?
+        fi
+
+        trap 'rm -rf "$tmpdir"' EXIT INT TERM
+
+        perl -e '
+            $| = 1;
+            my $buf = "";
+            my $in_lock = 0;
+            my $start = 0;
+            my $step = 0;
+            my @spin = ("-", "\\", "|", "/");
+
+            sub handle_line {
+                my ($line, $eol) = @_;
+                if ($line !~ /^[EWN]: / && ($line =~ /Waiting for cache lock:/ || $line =~ /Could not get lock \/var\/(?:lib\/dpkg|lib\/apt\/lists|cache\/apt\/archives)\/lock/)) {
+                    $start ||= time();
+                    my $secs = ($line =~ /(\d+)s\s*$/) ? $1 : (time() - $start);
+                    my $holder = ($line =~ /\b(\d+)\s+\(([^)]+)\)/) ? " ($2 #$1)" : "";
+                    my $j = $spin[$step++ % 4];
+                    my $prefix = $in_lock ? "\033[1A\r\033[K" : "\r\033[K";
+                    print STDERR "${prefix}[$j] Waiting for cache lock${holder}... ${secs}s\n";
+                    $in_lock = 1;
+                } else {
+                    $in_lock = 0;
+                    $start = 0;
+                    print STDERR $line, $eol;
+                }
+            }
+
+            while (sysread(STDIN, my $chunk, 4096)) {
+                $buf .= $chunk;
+                while ($buf =~ s/\A([^\r\n]*)(\r\n|\r|\n)//) {
+                    my ($line, $eol) = ($1, $2);
+                    next if $line eq "" && $eol eq "\r";
+                    handle_line($line, $eol);
+                }
+            }
+            handle_line($buf, "") if length($buf);
+        ' < "$fifo" >&2 &
+        filter_pid=$!
+
+        "/usr/bin/$tool" "${extra_opts[@]}" "$@" 2>"$fifo"
+        ret=$?
+
+        while kill -0 "$filter_pid" 2>/dev/null ; do
+            case "$(cut -d' ' -f3 "/proc/$filter_pid/stat" 2>/dev/null)" in
+                Z|"") break ;;
+            esac
+            (( tries >= 10 )) && { kill "$filter_pid" 2>/dev/null || true; break; }
+            LC_ALL=C sleep 0.05
+            ((tries++))
+        done
+        wait "$filter_pid" 2>/dev/null || true
+
+        rm -rf "$tmpdir"
+        trap - EXIT INT TERM
+        return "$ret"
+    else
+        "/usr/bin/$tool" "$@"
     fi
 }
 
@@ -44,7 +121,7 @@ waiter
 
 case "$tool" in
     apt|apt-get)
-        "/usr/bin/$tool" "$@"
+        run_apt "$@"
         ;;
     *)
         el_error "$tool not implemented in $SOURCE"

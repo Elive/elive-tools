@@ -5300,9 +5300,10 @@ fi
 
 # set defaults for guis
 [[ -z "$zenity" ]] && [[ -x "/usr/bin/zenity" ]] && zenity="/usr/bin/zenity --icon=/usr/share/icons/gnome/256x256/apps/logo-elive.png"
-[[ -z "$yad" ]] && [[ -x "/usr/bin/yad" ]] && yad="/usr/bin/yad --borders=15 --center --image=logo-elive"
+[[ -z "$yad" ]] && [[ -x "/usr/bin/yad" ]] && yad="/usr/bin/yad --borders=15 --center"
 # set a default guitool compatible with the scripts
-guitool="$zenity"  # default GUI tool (zenity, yad, etc)
+# guitool="$zenity"  # zenity: deprecated in favor to yad
+guitool="$yad"  # default GUI tool
 
 # always know the debian version
 el_debian_version_get

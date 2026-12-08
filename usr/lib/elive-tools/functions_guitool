@@ -23,6 +23,7 @@
 # Results go to stdout; return code 0 = accepted/yes, 1 = cancelled/no/error.
 # Tunables: GUITOOL_TITLE GUITOOL_ICON GUITOOL_FALLBACK_YAD GUITOOL_NO_MARKUP
 #   GUITOOL_WORKINGSTART_WANTED GUITOOL_TIMEOUT GUITOOL_SIZE_PERCENT GUITOOL_PULSE_INTERVAL
+#   GUITOOL_WIDTH GUITOOL_HEIGHT GUITOOL_CENTER GUITOOL_EXTRA_OPTS
 #===============================================================================
 
 GUITOOL_TITLE="${GUITOOL_TITLE:-Elive}"
@@ -150,6 +151,9 @@ OPTIONS (GUITOOL_* variables, set them inline for one call or export them)
  GUITOOL_WORKINGSTART_WANTED    1 = re-show the working window after each dialog
  GUITOOL_TIMEOUT                seconds before the dialog closes by itself
  GUITOOL_SIZE_PERCENT           scale of all default sizes (default 50, 100 = big)
+ GUITOOL_WIDTH / GUITOOL_HEIGHT override the window size in pixels (0 = automatic)
+ GUITOOL_CENTER                 1 (default) = --center in yad, 0 = let the WM place it
+ GUITOOL_EXTRA_OPTS             raw extra options for the tool, e.g. '--on-top --sticky'
  GUITOOL_PULSE_INTERVAL         seconds between pulses of the working bar (0.5)
 
 TESTING
@@ -168,6 +172,51 @@ EOF
 }
 
 #===  FUNCTION  ================================================================
+#          NAME:  guitool_display_check
+#   DESCRIPTION:  Verifies that a graphical (X11) session is really reachable
+#    PARAMETERS:  none
+#       RETURNS:  0 if the display can be used, 1 otherwise
+#       EXAMPLE:  guitool_display_check || echo "no display"
+#===============================================================================
+guitool_display_check(){
+  local try_v
+
+  for try_v in 1 2; do
+    if [[ -n "${DISPLAY}" ]]; then
+      if command -v xset >/dev/null 2>&1; then
+        timeout 3 xset q >/dev/null 2>&1 && return 0
+      elif command -v xdpyinfo >/dev/null 2>&1; then
+        timeout 3 xdpyinfo >/dev/null 2>&1 && return 0
+      else
+        return 0
+      fi
+    fi
+    # second chance: let the Elive API find a usable DISPLAY/XAUTHORITY
+    (( try_v == 2 )) && break
+    command -v el_set_display_variables >/dev/null 2>&1 || break
+    el_set_display_variables >/dev/null 2>&1
+  done
+  return 1
+}
+
+#===  FUNCTION  ================================================================
+#          NAME:  guitool_ticker
+#   DESCRIPTION:  Endless feeder for yad pulsating bars: yad only keeps the bar
+#                 moving while it reads data from stdin
+#    PARAMETERS:  $1 text shown in the bar (optional)
+#       RETURNS:  never (stops when killed or when the reader closes the pipe)
+#       EXAMPLE:  guitool_ticker "Working..." | yad --progress --pulsate
+#===============================================================================
+guitool_ticker(){
+  local msg_v="${1}" interval_v="${GUITOOL_PULSE_INTERVAL:-0.5}"
+
+  while :; do
+    [[ -n "${msg_v}" ]] && printf '#%s\n' "${msg_v}"
+    sleep "${interval_v}"
+  done
+}
+
+#===  FUNCTION  ================================================================
 #          NAME:  guitool_size_get
 #   DESCRIPTION:  Fill GUITOOL_SIZE_a (--width/--height) for a dialog type, from the real resolution
 #    PARAMETERS:  $1 = type (msg|form|list|file|text|notebook|calendar), $2 = "print" to echo WxH
@@ -178,7 +227,7 @@ guitool_size_get(){
   # >>> SIZE TUNING: % applied to the base screen ratios below (100 = big dialogs, 50 = half)
   local percent_v="${GUITOOL_SIZE_PERCENT:-50}"
   local type_v="${1}" print_v="${2}"
-  local spec_v pw_v ph_v minw_v minh_v maxw_v maxh_v scrw_v scrh_v w_v h_v
+  local spec_v pw_v ph_v minw_v minh_v maxw_v maxh_v res_v scrw_v scrh_v w_v h_v
 
   GUITOOL_SIZE_a=()
   if [[ "${GUITOOL_BACKEND}" == "dialog" ]]; then
@@ -186,20 +235,22 @@ guitool_size_get(){
     return 0
   fi
 
-  [[ "${GUITOOL_RESOLUTION}" == [0-9]*x[0-9]* ]] || GUITOOL_RESOLUTION="$(el_resolution_get 2>/dev/null)"
-  [[ "${GUITOOL_RESOLUTION}" == [0-9]*x[0-9]* ]] || GUITOOL_RESOLUTION="1024x768"
-  scrw_v="${GUITOOL_RESOLUTION%%x*}"
-  scrh_v="${GUITOOL_RESOLUTION#*x}"
+  res_v="$(el_resolution_get 2>/dev/null)"
+  [[ "${res_v}" == [0-9]*x[0-9]* ]] || res_v="1024x768"
+  scrw_v="${res_v%%x*}"
+  scrh_v="${res_v#*x}"
 
-  # spec: pct_w pct_h (of screen, before percent_v)  min_w min_h  max_w max_h   (0 = automatic height)
+  # spec: pct_w pct_h (of screen, before percent_v)  min_w min_h  max_w max_h
+  # (0 = automatic height). Widths are 20% shorter than the old defaults, and
+  # heights are 10% bigger (30% in the file selectors) to fix the proportions.
   case "${type_v}" in
-    form)     spec_v="50 0 420 0 700 0" ;;
-    list)     spec_v="60 60 520 320 900 600" ;;
-    file)     spec_v="60 65 560 360 900 640" ;;
-    text)     spec_v="60 65 520 340 900 640" ;;
-    notebook) spec_v="55 60 520 340 800 600" ;;
-    calendar) spec_v="30 0 280 0 340 0" ;;
-    *)        spec_v="40 0 340 0 560 0" ;;
+    form)     spec_v="40  0 336   0 560   0" ;;
+    list)     spec_v="48 66 416 352 720 660" ;;
+    file)     spec_v="48 85 448 468 720 832" ;;
+    text)     spec_v="48 72 416 374 720 704" ;;
+    notebook) spec_v="44 66 416 374 640 660" ;;
+    calendar) spec_v="24  0 224   0 272   0" ;;
+    *)        spec_v="32  0 272   0 448   0" ;;
   esac
   read -r pw_v ph_v minw_v minh_v maxw_v maxh_v <<< "${spec_v}"
 
@@ -213,9 +264,22 @@ guitool_size_get(){
   [[ ${h_v} -gt $(( scrh_v * 9 / 10 )) ]] && h_v=$(( scrh_v * 9 / 10 ))
   [[ ${ph_v} -eq 0 ]] && h_v=0
 
+  # user overrides: GUITOOL_WIDTH / GUITOOL_HEIGHT (0 or unset = automatic)
+  [[ "${GUITOOL_WIDTH}" == [1-9]* ]] && w_v="${GUITOOL_WIDTH}"
+  [[ "${GUITOOL_HEIGHT}" == [1-9]* ]] && h_v="${GUITOOL_HEIGHT}"
+
   GUITOOL_SIZE_a=( "--width=${w_v}" )
   [[ ${h_v} -gt 0 ]] && GUITOOL_SIZE_a+=( "--height=${h_v}" )
-  [[ -n "${print_v}" ]] && echo "${w_v}x${h_v}"
+
+  if [[ -n "${print_v}" ]]; then
+    if [[ "${print_v}" == "geometry" ]]; then
+      # WxH+X+Y centered on the screen (used to place the working window)
+      [[ ${h_v} -eq 0 ]] && h_v=120
+      echo "${w_v}x${h_v}+$(( (scrw_v - w_v) / 2 ))+$(( (scrh_v - h_v) / 2 ))"
+    else
+      echo "${w_v}x${h_v}"
+    fi
+  fi
 
   return 0
 }
@@ -245,7 +309,8 @@ guitool_text(){
 #===============================================================================
 guitool_prepare(){
   local feature_v="${1}" support_v="${2:-yad zenity dialog}"
-  local bin_v="${guitool%% *}" backend_v pick_v="" tool_v version_v
+  local bin_v="${guitool%% *}" backend_v pick_v="" tool_v version_v gui_ok_v=""
+  local extra_a=()
 
   [[ -z "${bin_v}" ]] && bin_v="yad"
   backend_v="${bin_v##*/}"
@@ -256,8 +321,14 @@ guitool_prepare(){
   [[ -z "${DISPLAY}" && "${backend_v}" != "dialog" ]] && el_set_display_variables 2>/dev/null
 
   if [[ " ${support_v} " == *" ${backend_v} "* ]] && command -v "${bin_v}" >/dev/null 2>&1; then
-    pick_v="${bin_v}"
-  else
+    # use the requested tool only if its environment is really usable
+    if [[ "${backend_v}" == "dialog" ]]; then
+      [[ -t 0 || -t 1 || -t 2 ]] && pick_v="${bin_v}"
+    elif guitool_display_check; then
+      pick_v="${bin_v}"
+    fi
+  fi
+  if [[ -z "${pick_v}" ]]; then
     if [[ " ${support_v} " != *" ${backend_v} "* && "${GUITOOL_FALLBACK_YAD}" != "1" ]]; then
       el_error "guitool: '${feature_v}' not implemented in ${backend_v}"
       return 1
@@ -265,7 +336,13 @@ guitool_prepare(){
     for tool_v in yad zenity dialog; do
       [[ " ${support_v} " == *" ${tool_v} "* ]] || continue
       command -v "${tool_v}" >/dev/null 2>&1 || continue
-      [[ "${tool_v}" != "dialog" && -z "${DISPLAY}" ]] && continue
+      if [[ "${tool_v}" == "dialog" ]]; then
+        [[ -t 0 || -t 1 || -t 2 ]] || continue
+      else
+        # never fall back to a graphical tool without a verified display
+        [[ -z "${gui_ok_v}" ]] && { guitool_display_check && gui_ok_v=1 || gui_ok_v=0; }
+        [[ "${gui_ok_v}" == "1" ]] || continue
+      fi
       pick_v="${tool_v}"
       break
     done
@@ -286,14 +363,16 @@ guitool_prepare(){
         version_v="$("${GUITOOL_BIN}" --version 2>/dev/null)"
         [[ "${version_v}" == *GTK*" 2."* ]] && GUITOOL_YAD_GTK=2 || GUITOOL_YAD_GTK=3
       fi
-      GUITOOL_CMD_a+=( --title="${GUITOOL_TITLE}" --borders=15 --center --window-icon="${GUITOOL_ICON}" )
+      GUITOOL_CMD_a+=( --title="${GUITOOL_TITLE}" --borders="${GUITOOL_BORDERS:-15}" )
+      [[ -r "${GUITOOL_ICON}" ]] && GUITOOL_CMD_a+=( --window-icon="${GUITOOL_ICON}" )
+      [[ "${GUITOOL_CENTER:-1}" == "1" ]] && GUITOOL_CMD_a+=( --center )
       ;;
     zenity)
       if [[ -z "${GUITOOL_ZENITY_ICON}" ]]; then
         "${GUITOOL_BIN}" --help-all 2>&1 | grep -q -- '--window-icon' && GUITOOL_ZENITY_ICON=1 || GUITOOL_ZENITY_ICON=0
       fi
       GUITOOL_CMD_a+=( --title="${GUITOOL_TITLE}" )
-      [[ "${GUITOOL_ZENITY_ICON}" == "1" ]] && GUITOOL_CMD_a+=( --window-icon="${GUITOOL_ICON}" )
+      [[ "${GUITOOL_ZENITY_ICON}" == "1" && -r "${GUITOOL_ICON}" ]] && GUITOOL_CMD_a+=( --window-icon="${GUITOOL_ICON}" )
       ;;
     dialog)
       GUITOOL_CMD_a+=( --stdout --title "${GUITOOL_TITLE}" --cr-wrap )
@@ -308,6 +387,16 @@ guitool_prepare(){
       dialog) GUITOOL_CMD_a+=( --timeout "${GUITOOL_TIMEOUT}" ) ;;
       *)      GUITOOL_CMD_a+=( --timeout="${GUITOOL_TIMEOUT}" ) ;;
     esac
+  fi
+
+  # raw extra options for the tool (word split), set GUITOOL_EXTRA_OPTS inline or exported
+  if [[ -n "${GUITOOL_EXTRA_OPTS}" ]]; then
+    if [[ -n "${ZSH_VERSION}" ]]; then
+      read -r -A extra_a <<< "${GUITOOL_EXTRA_OPTS}"
+    else
+      read -r -a extra_a <<< "${GUITOOL_EXTRA_OPTS}"
+    fi
+    GUITOOL_CMD_a+=( "${extra_a[@]}" )
   fi
 
   return 0
@@ -385,7 +474,9 @@ guitool_working(){
 
     start)
       guitool_working status && return 0
-      guitool_prepare working || return 1
+      # the working window is placed with an explicit centered geometry,
+      # --center alone is not reliable for this window
+      GUITOOL_CENTER=0 guitool_prepare working || return 1
 
       if [[ -z "${msg_v}" ]]; then
         case "$(( RANDOM % 6 ))" in
@@ -412,8 +503,15 @@ guitool_working(){
 
       guitool_size_get msg
       case "${GUITOOL_BACKEND}" in
-        yad) opt_a=( --progress --pulsate --no-buttons --no-escape --text="${msg_v}" ) ;;
-        *)   opt_a=( --progress --pulsate --no-cancel --auto-close --text="${msg_v}" ) ;;
+        yad)
+          opt_a=( --progress --pulsate --no-buttons --no-escape --text="${msg_v}" )
+          if [[ "${GUITOOL_CENTER:-1}" == "1" ]]; then
+            opt_a+=( --geometry="$(guitool_size_get msg geometry)" )
+          else
+            opt_a+=( "${GUITOOL_SIZE_a[@]}" )
+          fi
+          ;;
+        *)   opt_a=( "${GUITOOL_SIZE_a[@]}" --progress --pulsate --no-cancel --auto-close --text="${msg_v}" ) ;;
       esac
 
       # the feeder keeps sending data: yad only starts pulsating after it reads input
@@ -423,7 +521,7 @@ guitool_working(){
           while :; do
             printf '#%s\n' "${msg_v}"
             sleep "${GUITOOL_PULSE_INTERVAL:-0.5}"
-          done | sh -c 'echo $$ >"${0}"; exec "$@"' "${pid_f}" "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" "${opt_a[@]}"
+          done | sh -c 'echo $$ >"${0}"; exec "$@"' "${pid_f}" "${GUITOOL_CMD_a[@]}" "${opt_a[@]}"
         ) >/dev/null 2>&1 </dev/null &
       )
 
@@ -667,10 +765,16 @@ guitool_form(){
 #       EXAMPLE:  guitool_notebook "Basic" "entry|Name|" -- "More" "check|Enabled|TRUE"
 #===============================================================================
 guitool_notebook(){
-  local paned_v=0 key_v=$(( RANDOM + 1000 )) tabnum_v=0 tab_v="" arg_v pid_v alive_v n_v rc_v=0 dir_v out_v
-  local spec_a=() tabs_a=() pids_a=()
+  local paned_v=0 text_v="" key_v=$(( RANDOM + 1000 )) tabnum_v=0 tab_v="" arg_v pid_v alive_v n_v rc_v=0 dir_v out_v
+  local spec_a=() tabs_a=() pids_a=() text_a=()
 
-  [[ "${1}" == "--paned" ]] && { paned_v=1; shift; }
+  while [[ "${1}" == "--paned" || "${1}" == "--text" ]]; do
+    if [[ "${1}" == "--paned" ]]; then
+      paned_v=1; shift
+    else
+      text_v="${2}"; shift 2
+    fi
+  done
   guitool_prepare notebook "yad" || return 1
   guitool_size_get notebook
   dir_v="$(mktemp -d)" || return 1
@@ -700,10 +804,12 @@ guitool_notebook(){
     return 1
   fi
 
+  [[ -n "${text_v}" ]] && text_a=( --text="$(guitool_text "${text_v}")" )
+
   if [[ ${paned_v} -eq 1 ]]; then
-    "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --paned --key="${key_v}" --orient=horizontal
+    "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --paned --key="${key_v}" --orient=horizontal "${text_a[@]}"
   else
-    "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --notebook --key="${key_v}" "${tabs_a[@]}"
+    "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --notebook --key="${key_v}" "${tabs_a[@]}" "${text_a[@]}"
   fi
   rc_v=$?
 
@@ -777,6 +883,8 @@ guitool_notification(){
   local opt_a=()
 
   el_check_variables "tip_v" || return 1
+  # a missing icon file makes the tray icon not show at all: use a themed one
+  [[ -r "${icon_v}" ]] || icon_v="dialog-information"
   guitool_prepare notification "yad zenity" || return 1
 
   case "${GUITOOL_BACKEND}" in
@@ -791,10 +899,16 @@ guitool_notification(){
   esac
 
   if [[ -n "${secs_v}" ]]; then
-    "${GUITOOL_CMD_a[@]}" "${opt_a[@]}" >/dev/null 2>&1 &
-    pid_v=$!
-    sleep "${secs_v}"
-    kill "${pid_v}" 2>/dev/null
+    # fully in background: the caller continues immediately and the icon is
+    # removed by its own watchdog after the given seconds
+    (
+      "${GUITOOL_CMD_a[@]}" "${opt_a[@]}" >/dev/null 2>&1 </dev/null &
+      pid_v=$!
+      sleep "${secs_v}"
+      kill "${pid_v}" 2>/dev/null
+      sleep 0.2
+      kill -9 "${pid_v}" 2>/dev/null
+    ) >/dev/null 2>&1 </dev/null &
   else
     "${GUITOOL_CMD_a[@]}" "${opt_a[@]}"
   fi
@@ -811,7 +925,7 @@ guitool_notification(){
 #===============================================================================
 guitool_dialog(){
   local mode_v="${1}" msg_v="${2}" size_v="msg" rc_v=0 out_v="" tmp_f="" file_v="" start_v=""
-  local a1_v a2_v a3_v a4_v y_v m_v d_v nums_v r_v g_v b_v i_v
+  local a1_v a2_v a3_v a4_v y_v m_v d_v nums_v r_v g_v b_v i_v tick_v
   local opt_a=()
 
   shift $(( $# < 2 ? $# : 2 ))
@@ -938,6 +1052,22 @@ guitool_dialog(){
           awk 'BEGIN{p=0} /^#/{print "XXX"; print p; print substr($0,2); print "XXX"; fflush(); next} {p=$0; print; fflush()}' \
             | "${GUITOOL_CMD_a[@]}" --gauge "${msg_v}" 0 0
           ;;
+        yad)
+          opt_a=( --progress --text="${msg_v}" --auto-close )
+          if [[ "${1}" == "pulsate" ]]; then
+            # yad only pulses while it reads data: keep feeding the label text
+            opt_a+=( --pulsate )
+            {
+              guitool_ticker "${msg_v}" &
+              tick_v=$!
+              cat
+              kill "${tick_v}" 2>/dev/null; wait "${tick_v}" 2>/dev/null
+              echo 100
+            } | "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" "${opt_a[@]}"
+          else
+            "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" "${opt_a[@]}"
+          fi
+          ;;
         *)
           opt_a=( --progress --text="${msg_v}" --auto-close )
           [[ "${1}" == "pulsate" ]] && opt_a+=( --pulsate )
@@ -1022,6 +1152,9 @@ guitool_dialog(){
 guitool(){
   local mode_v="${1}" msg_v="${2}" kind_v="" left_v="" right_v="" support_v="yad zenity dialog"
   local rc_v=0 positive_v="any" was_working_v=0 norestore_v=0
+  # internal state is local, so the environment stays clean after every call
+  local GUITOOL_BIN GUITOOL_BACKEND GUITOOL_CMD_a GUITOOL_SIZE_a GUITOOL_FIELDS_a GUITOOL_VALUES_a
+  local GUITOOL_YAD_GTK GUITOOL_ZENITY_ICON
 
   shift $(( $# < 2 ? $# : 2 ))
 
@@ -1123,6 +1256,9 @@ guitool_test_run(){
 #===============================================================================
 guitool_testgui(){
   local guitool="${1:-${guitool:-yad}}" type_v sizes_v="" sample_v=$'Line one\nLine two\nLine three'
+  # internal state is kept local here too (testgui calls the internals directly)
+  local GUITOOL_BIN GUITOOL_BACKEND GUITOOL_CMD_a GUITOOL_SIZE_a GUITOOL_FIELDS_a GUITOOL_VALUES_a
+  local GUITOOL_YAD_GTK GUITOOL_ZENITY_ICON
 
   GUITOOL_TEST_FILTER="${2}"
   GUITOOL_TEST_COUNT=0
@@ -1133,7 +1269,7 @@ guitool_testgui(){
   for type_v in msg form list file text notebook calendar; do
     sizes_v="${sizes_v} ${type_v}=$(guitool_size_get "${type_v}" print)"
   done
-  el_info "tool: ${guitool} (backend ${GUITOOL_BACKEND}, yad GTK${GUITOOL_YAD_GTK:-?}) | screen ${GUITOOL_RESOLUTION}"$'\n'"sizes:${sizes_v}"
+  el_info "tool: ${guitool} (backend ${GUITOOL_BACKEND}, yad GTK${GUITOOL_YAD_GTK:-?}) | screen $(el_resolution_get 2>/dev/null)"$'\n'"sizes:${sizes_v}"
 
   # messages
   guitool_test_run "message info"        'guitool info "This is an <b>info</b> message"'
@@ -1183,8 +1319,8 @@ guitool_testgui(){
   guitool_test_run "form basic"   'guitool_form "Login" "entry|User|elive" "password|Password|"'
   guitool_test_run "form common"  'guitool_form "Profile" "entry|Name|" "combo|Level|^low!mid!high" "date|Birthday|" "text|Notes|"'
   guitool_test_run "form full"    'guitool_form "All field types" "entry|Name|Elive" "password|Pass|" "readonly|Read only|fixed" "number|Number|5!0..100!1" "check|Enabled|TRUE" "combo|Combo|^one!two!three" "comboedit|Combo edit|a!b!c" "date|Date|" "file|File|" "dir|Folder|" "color|Color|#ff0000" "font|Font|Sans 12" "scale|Scale|30" "text|Text|hello" "label|Just a label|"'
-  guitool_test_run "notebook"     'guitool_notebook "Basic" "entry|Name|Elive" "check|Enabled|TRUE" -- "More" "combo|Level|^low!mid!high" "number|Count|3!0..10!1"'
-  guitool_test_run "paned"        'guitool_paned "Left" "entry|A|one" -- "Right" "entry|B|two"'
+  guitool_test_run "notebook"     'guitool_notebook --text "Full notebook demo" "User" "entry|Name|Elive" "password|Password|" "combo|Level|^low!mid!high" -- "System" "number|Count|3!0..10!1" "check|Enabled|TRUE" "date|Birthday|" -- "Look" "color|Color|#3465a4" "font|Font|Sans 12" "scale|Size|30" "text|Notes|hello there"'
+  guitool_test_run "paned"        'guitool_paned --text "Side by side" "Left" "entry|A|one" "check|Ok|TRUE" -- "Right" "combo|Pick|^one!two!three" "dir|Folder|"'
 
   # desktop integration and yad-only extras
   guitool_test_run "notification" 'guitool_notification "Test tooltip" "" "" 4'

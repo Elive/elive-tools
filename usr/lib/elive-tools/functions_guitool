@@ -24,6 +24,7 @@
 # Tunables: GUITOOL_TITLE GUITOOL_ICON GUITOOL_FALLBACK_YAD GUITOOL_NO_MARKUP
 #   GUITOOL_WORKINGSTART_WANTED GUITOOL_TIMEOUT GUITOOL_SIZE_PERCENT GUITOOL_PULSE_INTERVAL
 #   GUITOOL_WIDTH GUITOOL_HEIGHT GUITOOL_CENTER GUITOOL_EXTRA_OPTS
+#   GUITOOL_POSX GUITOOL_POSY
 #===============================================================================
 
 GUITOOL_TITLE="${GUITOOL_TITLE:-Elive}"
@@ -152,9 +153,20 @@ OPTIONS (GUITOOL_* variables, set them inline for one call or export them)
  GUITOOL_TIMEOUT                seconds before the dialog closes by itself
  GUITOOL_SIZE_PERCENT           scale of all default sizes (default 50, 100 = big)
  GUITOOL_WIDTH / GUITOOL_HEIGHT override the window size in pixels (0 = automatic)
+ GUITOOL_POSX / GUITOOL_POSY    position in percent of the resolution (yad only),
+                                e.g. "30 40" = 30% of the width, 40% of the height
  GUITOOL_CENTER                 1 (default) = --center in yad, 0 = let the WM place it
  GUITOOL_EXTRA_OPTS             raw extra options for the tool, e.g. '--on-top --sticky'
- GUITOOL_PULSE_INTERVAL         seconds between pulses of the working bar (0.5)
+ GUITOOL_PULSE_INTERVAL         seconds between the animated texts of the bar (0.5)
+
+SIZE AND POSITION (set them inline for a single call, or export them for all)
+ GUITOOL_WIDTH=800 GUITOOL_HEIGHT=400 guitool text "Title" "content"
+ GUITOOL_SIZE_PERCENT=80 guitool list ...       scale all the default sizes
+ GUITOOL_POSX=30 GUITOOL_POSY=40 guitool ...    top left corner at 30% of the
+                                                screen width, 40% of the height
+                                                (yad only, unset = centered)
+ GUITOOL_CENTER=0 guitool entry "..."           do not center the window
+ GUITOOL_EXTRA_OPTS='--on-top' guitool ...      any other raw option for the tool
 
 TESTING
   guitool_testgui [yad|zenity|dialog] [name-filter]
@@ -167,6 +179,9 @@ NOTES FOR AGENTS
  - zenity cannot tell Esc from Cancel: in the *inv* modes Esc counts as "yes".
  - A dialog opened while working_start is active hides the working window
    first (it can be re-shown with GUITOOL_WORKINGSTART_WANTED=1).
+ - In yad, "pulsate" animates the bar by switching the label text between
+   messages ("Working, please wait...", "Almost there...", ...); the speed
+   is set with GUITOOL_PULSE_INTERVAL. Data received on stdin is still used.
 EOF
   return 0
 }
@@ -201,17 +216,28 @@ guitool_display_check(){
 
 #===  FUNCTION  ================================================================
 #          NAME:  guitool_ticker
-#   DESCRIPTION:  Endless feeder for yad pulsating bars: yad only keeps the bar
-#                 moving while it reads data from stdin
-#    PARAMETERS:  $1 text shown in the bar (optional)
+#   DESCRIPTION:  Endless feeder for pulsating bars: yad does not animate the
+#                 bar in every build, so the label text is switched instead
+#    PARAMETERS:  $1 first text shown (optional, then the default phrases cycle)
 #       RETURNS:  never (stops when killed or when the reader closes the pipe)
-#       EXAMPLE:  guitool_ticker "Working..." | yad --progress --pulsate
+#       EXAMPLE:  guitool_ticker "Working..." | yad --progress
 #===============================================================================
 guitool_ticker(){
-  local msg_v="${1}" interval_v="${GUITOOL_PULSE_INTERVAL:-0.5}"
+  local msg_v="${1}" interval_v="${GUITOOL_PULSE_INTERVAL:-0.5}" n_v=0 phrase_v
+  local phrases_a=()
+
+  # the given text first, then the animation phrases (translated)
+  phrases_a=( "${msg_v}" )
+  phrases_a+=( "$(TEXTDOMAIN="elive-tools" eval_gettext "Working, please wait...")" )
+  phrases_a+=( "$(TEXTDOMAIN="elive-tools" eval_gettext "Almost there...")" )
+  phrases_a+=( "$(TEXTDOMAIN="elive-tools" eval_gettext "Doing some magic...")" )
+  phrases_a+=( "$(TEXTDOMAIN="elive-tools" eval_gettext "Just a moment...")" )
+  phrases_a+=( "$(TEXTDOMAIN="elive-tools" eval_gettext "Processing, please be patient...")" )
 
   while :; do
-    [[ -n "${msg_v}" ]] && printf '#%s\n' "${msg_v}"
+    phrase_v="${phrases_a[${n_v}]}"
+    [[ -n "${phrase_v}" ]] && printf '#%s\n' "${phrase_v}"
+    n_v=$(( ( n_v + 1 ) % ${#phrases_a[@]} ))
     sleep "${interval_v}"
   done
 }
@@ -228,6 +254,7 @@ guitool_size_get(){
   local percent_v="${GUITOOL_SIZE_PERCENT:-50}"
   local type_v="${1}" print_v="${2}"
   local spec_v pw_v ph_v minw_v minh_v maxw_v maxh_v res_v scrw_v scrh_v w_v h_v
+  local posx_v posy_v
 
   GUITOOL_SIZE_a=()
   if [[ "${GUITOOL_BACKEND}" == "dialog" ]]; then
@@ -241,12 +268,13 @@ guitool_size_get(){
   scrh_v="${res_v#*x}"
 
   # spec: pct_w pct_h (of screen, before percent_v)  min_w min_h  max_w max_h
-  # (0 = automatic height). Widths are 20% shorter than the old defaults, and
-  # heights are 10% bigger (30% in the file selectors) to fix the proportions.
+  # (0 = automatic height). Widths are 20% shorter than the old defaults
+  # (30% wider in the file selectors), and heights are 10% bigger (30% in
+  # the file selectors) to fix the proportions.
   case "${type_v}" in
     form)     spec_v="40  0 336   0 560   0" ;;
     list)     spec_v="48 66 416 352 720 660" ;;
-    file)     spec_v="48 85 448 468 720 832" ;;
+    file)     spec_v="62 85 582 468 936 832" ;;
     text)     spec_v="48 72 416 374 720 704" ;;
     notebook) spec_v="44 66 416 374 640 660" ;;
     calendar) spec_v="24  0 224   0 272   0" ;;
@@ -268,14 +296,33 @@ guitool_size_get(){
   [[ "${GUITOOL_WIDTH}" == [1-9]* ]] && w_v="${GUITOOL_WIDTH}"
   [[ "${GUITOOL_HEIGHT}" == [1-9]* ]] && h_v="${GUITOOL_HEIGHT}"
 
+  # optional position, in percent of the resolution: GUITOOL_POSX/GUITOOL_POSY
+  # ("30 40" = top left corner at 30% of the width, 40% of the height)
+  if [[ -n "${GUITOOL_POSX}${GUITOOL_POSY}" ]]; then
+    posx_v="${GUITOOL_POSX:-50}"; posy_v="${GUITOOL_POSY:-50}"
+    [[ "${posx_v}" != *[!0-9]* ]] || posx_v=50
+    [[ "${posy_v}" != *[!0-9]* ]] || posy_v=50
+    (( posx_v > 100 )) && posx_v=100
+    (( posy_v > 100 )) && posy_v=100
+    posx_v=$(( scrw_v * posx_v / 100 ))
+    posy_v=$(( scrh_v * posy_v / 100 ))
+  fi
+
   GUITOOL_SIZE_a=( "--width=${w_v}" )
   [[ ${h_v} -gt 0 ]] && GUITOOL_SIZE_a+=( "--height=${h_v}" )
+  if [[ "${GUITOOL_BACKEND}" == "yad" && -n "${GUITOOL_POSX}${GUITOOL_POSY}" ]]; then
+    GUITOOL_SIZE_a+=( "--posx=${posx_v}" "--posy=${posy_v}" )
+  fi
 
   if [[ -n "${print_v}" ]]; then
     if [[ "${print_v}" == "geometry" ]]; then
-      # WxH+X+Y centered on the screen (used to place the working window)
+      # WxH+X+Y (used to place the working window)
       [[ ${h_v} -eq 0 ]] && h_v=120
-      echo "${w_v}x${h_v}+$(( (scrw_v - w_v) / 2 ))+$(( (scrh_v - h_v) / 2 ))"
+      if [[ -n "${GUITOOL_POSX}${GUITOOL_POSY}" ]]; then
+        echo "${w_v}x${h_v}+${posx_v}+${posy_v}"
+      else
+        echo "${w_v}x${h_v}+$(( (scrw_v - w_v) / 2 ))+$(( (scrh_v - h_v) / 2 ))"
+      fi
     else
       echo "${w_v}x${h_v}"
     fi
@@ -365,7 +412,8 @@ guitool_prepare(){
       fi
       GUITOOL_CMD_a+=( --title="${GUITOOL_TITLE}" --borders="${GUITOOL_BORDERS:-15}" )
       [[ -r "${GUITOOL_ICON}" ]] && GUITOOL_CMD_a+=( --window-icon="${GUITOOL_ICON}" )
-      [[ "${GUITOOL_CENTER:-1}" == "1" ]] && GUITOOL_CMD_a+=( --center )
+      # --center is skipped when an explicit percentage position is given
+      [[ "${GUITOOL_CENTER:-1}" == "1" && -z "${GUITOOL_POSX}" && -z "${GUITOOL_POSY}" ]] && GUITOOL_CMD_a+=( --center )
       ;;
     zenity)
       if [[ -z "${GUITOOL_ZENITY_ICON}" ]]; then
@@ -514,14 +562,12 @@ guitool_working(){
         *)   opt_a=( "${GUITOOL_SIZE_a[@]}" --progress --pulsate --no-cancel --auto-close --text="${msg_v}" ) ;;
       esac
 
-      # the feeder keeps sending data: yad only starts pulsating after it reads input
+      # the feeder keeps sending switching texts: this animates the bar (and
+      # feeds the data yad needs before it starts to move it)
       rm -f "${pid_f}"
       (
         (
-          while :; do
-            printf '#%s\n' "${msg_v}"
-            sleep "${GUITOOL_PULSE_INTERVAL:-0.5}"
-          done | sh -c 'echo $$ >"${0}"; exec "$@"' "${pid_f}" "${GUITOOL_CMD_a[@]}" "${opt_a[@]}"
+          guitool_ticker "${msg_v}" | sh -c 'echo $$ >"${0}"; exec "$@"' "${pid_f}" "${GUITOOL_CMD_a[@]}" "${opt_a[@]}"
         ) >/dev/null 2>&1 </dev/null &
       )
 
@@ -1055,7 +1101,8 @@ guitool_dialog(){
         yad)
           opt_a=( --progress --text="${msg_v}" --auto-close )
           if [[ "${1}" == "pulsate" ]]; then
-            # yad only pulses while it reads data: keep feeding the label text
+            # --pulsate does not animate in every yad build: the ticker keeps
+            # switching the label text, while the user stdin lines pass through
             opt_a+=( --pulsate )
             {
               guitool_ticker "${msg_v}" &

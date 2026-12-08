@@ -94,37 +94,9 @@ CALL
   tool. Set GUITOOL_FALLBACK_YAD=0 to get an error instead.
   Tools legend: Y = yad, Z = zenity, D = dialog.
 
-MODES                                              TOOLS  OUTPUT / RETURN
- info|error|warning "msg"                          YZD    - / 0
- question|yesnoquestion "msg"                      YZD    buttons [No][Yes], Yes = right default: 0=yes 1=no
- question3 "msg" [yes] [no] [cancel]               YZD    three buttons: 0=1st 1=2nd 2=cancel/Esc
-                                                          (zenity: emulated with two chained dialogs)
- rebootwanted "msg"                                YZD    buttons [Just continue][Reboot]: 0 = reboot wanted
- yesnoquestioninv "msg"                            YZD    buttons [Yes, do that][No], No = right default: 0=yes 1=no
- yesnoquestioninvbutcontinue "msg"                 YZD    same, second button "No, continue"
- working_start ["msg"] | working_stop              YZD    background pulsating window (dialog: static infobox)
- entry "msg" [default]                             YZD    text
- password "msg"                                    YZD    text
- calendar "msg" [YYYY-MM-DD]                       YZD    YYYY-MM-DD
- scale "msg" [min max value step]                  YZD    number
- color "" [#rrggbb]                                YZ     #rrggbb
- font "" ["Sans 12"]                               Y      font description
- file|files|dir|save "title" [start] ["Name | *.ext" ...]
-                                                   YZD    path; files: one path per line (yad/zenity),
-                                                          filters: yad/zenity only
- text "title" "content"                            YZD    read-only viewer
- textfile "title" /path/file                       YZD    read-only viewer
- textedit "title" ["initial text"]                 YZD    edited text
- log "title"                                       YZD    live viewer fed by stdin
- progress "msg" [pulsate] [nocancel] [autokill]    YZD    stdin: numbers 0-100 = percent, "#text" = label
-                                                          (nocancel: hides the buttons, autokill: yad only)
- countdown "msg" [secs=10]                         YZD    0 = time ran out, 1 = cancelled
- dnd "msg" | icons "msg" [dir] | print "title" file [TYPE] | html "" URI
-                                                   Y only (html needs a GTK3 build of yad)
- notification "tooltip" [icon] [cmd] [secs]        YZ     tray icon, returns immediately
-                                                          (zenity ignores the click command)
- help                                              -      this text
- list-widgets [filter]                             -      table of all the available widgets
+ WIDGETS
+ (the full reference table of every widget is appended at the end of this
+  help; it can also be shown alone or filtered with:  guitool list-widgets [filter])
 
 LIST
   guitool_list [--text T] [--mode single|multiple|checklist|radiolist]
@@ -190,6 +162,7 @@ NOTES FOR AGENTS
    messages ("Working, please wait...", "Almost there...", ...); the speed
    is set with GUITOOL_PULSE_INTERVAL. Data received on stdin is still used.
 EOF
+  guitool_widgets
   return 0
 }
 
@@ -1154,15 +1127,21 @@ guitool_dialog(){
             # --pulsate does not animate in every yad build: the ticker keeps
             # switching the label text, while the user stdin lines pass through
             opt_a+=( --pulsate )
-            {
-              guitool_ticker "${msg_v}" &
-              tick_v=$!
-              cat
-              kill "${tick_v}" 2>/dev/null; wait "${tick_v}" 2>/dev/null
-              echo 100
-            } | "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" "${opt_a[@]}"
+            # subshell: with --auto-kill the kill hits this subshell (stopping
+            # the feeding pipeline too) instead of the calling script
+            (
+              {
+                guitool_ticker "${msg_v}" &
+                tick_v=$!
+                cat
+                kill "${tick_v}" 2>/dev/null; wait "${tick_v}" 2>/dev/null
+                echo 100
+              } | "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" "${opt_a[@]}"
+            )
           else
-            "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" "${opt_a[@]}"
+            (
+              "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" "${opt_a[@]}"
+            )
           fi
           ;;
         *)
@@ -1459,6 +1438,7 @@ guitool_widgets(){
     *) tool_v="yad" ;;
   esac
 
+  printf '# tool in use: %s   (Y = yad, Z = zenity, D = dialog)\n\n' "${tool_v}"
   printf '%-32s %-7s %-52s %s\n' "WIDGET" "TOOLS" "USAGE" "RESULT / RETURN"
   printf '%-32s %-7s %-52s %s\n' "------" "-----" "-----" "---------------"
   while IFS='~' read -r name_v tools_v usage_v result_v ; do

@@ -1,952 +1,1094 @@
 #!/bin/bash
 # shellcheck shell=bash
 #===============================================================================
-#  guitool - GUI abstraction layer for yad (preferred, GTK2 or GTK3) and zenity
+# guitool - GUI-tool agnostic dialogs for bash and zsh (yad / zenity / dialog)
 #
-#  Sourceable file, compatible with bash and zsh:
-#    - no $FUNCNAME, no ${!var}, no array indexing, no word-splitting reliance
-#    - every command line is built in arrays ("${args_a[@]}")
+# Source this file, then (optionally) choose the tool:  guitool="yad"  (default)
 #
-#  Selecting the tool (never put options inside, only a name or a path):
-#      guitool="yad"        or     guitool="zenity"      (default: yad)
-#
-#  Optional configuration (set before calling):
-#      GUITOOL_TITLE                 window title (default "Elive")
-#      GUITOOL_ICON                  window icon file
-#      GUITOOL_FALLBACK_YAD=1        yad-only feature + zenity selected:
-#                                    1 = warn and use yad, 0 = show an error
-#      GUITOOL_WORKINGSTART_WANTED=1 re-show the "working" dialog after every dialog
-#      GUITOOL_NO_MARKUP=1           disable pango markup in messages
-#      GUITOOL_TIMEOUT=<seconds>     auto-close dialogs after N seconds
-#
-#  Results are printed on stdout (use var="$(guitool entry ...)") and the
-#  return value is 0 = accepted / 1 = cancelled, closed or error.
-#
-#  Public functions:
-#      guitool MODE "message" [args]   simple dialogs (see the list below)
-#      guitool_list, guitool_form, guitool_notebook, guitool_paned,
-#      guitool_multiprogress, guitool_notification, guitool_size_get,
-#      guitool_testgui
-#
-#  guitool modes:
-#      info|error|warning "msg"
-#      question|yesnoquestion|yesnoquestioninv|yesnoquestioninvbutcontinue|rebootwanted "msg"
-#      entry "msg" [default]            password "msg"
-#      file|files|dir|save "title" [start_path] ["Name | *.ext *.ext2" ...]
-#      color "" [initial]               font "" [initial]  (yad only)
-#      calendar "msg" [YYYY-MM-DD]      scale "msg" [min max value step]
-#      text "title" "content"           textfile "title" /path/file
-#      progress "msg" [pulsate]         (reads percentages / "#text" from stdin)
-#      working_start ["msg"] | working_stop
-#      dnd "msg" | icons "msg" [dir] | print "title" file [TEXT|IMAGE|RAW] | html "" uri  (yad only)
-#
-#  IMPORTANT: TEXTDOMAIN is NOT enabled globally on purpose, it is only set
-#  inline for each message so the application sourcing this file keeps its own
-#  translations.
+# guitool MODE "message" [args]
+#   info | error | warning | question | yesnoquestion | rebootwanted
+#   yesnoquestioninv | yesnoquestioninvbutcontinue
+#   working_start | working_stop
+#   entry "msg" [default]        password "msg"
+#   file|files|dir|save "title" [start_path] ["Name | *.ext" ...]
+#   color "" [initial]           font "" [initial]          (yad only)
+#   calendar "msg" [YYYY-MM-DD]  scale "msg" [min max value step]
+#   text "title" "content"       textfile "title" /path     textedit "title" [initial]
+#   progress "msg" [pulsate]     log "title"  (both read stdin)
+#   countdown "msg" [seconds]
+#   dnd "msg" | icons "msg" [dir] | print "title" file [TYPE] | html "" uri  (yad only)
+# Other functions: guitool_list, guitool_form, guitool_notebook, guitool_paned,
+#   guitool_multiprogress, guitool_notification, guitool_testgui
+# Results go to stdout; return code 0 = accepted/yes, 1 = cancelled/no/error.
+# Tunables: GUITOOL_TITLE GUITOOL_ICON GUITOOL_FALLBACK_YAD GUITOOL_NO_MARKUP
+#   GUITOOL_WORKINGSTART_WANTED GUITOOL_TIMEOUT GUITOOL_SIZE_PERCENT GUITOOL_PULSE_INTERVAL
 #===============================================================================
 
 GUITOOL_TITLE="${GUITOOL_TITLE:-Elive}"
 GUITOOL_ICON="${GUITOOL_ICON:-/usr/share/icons/gnome/256x256/apps/logo-elive.png}"
-GUITOOL_FALLBACK_YAD="${GUITOOL_FALLBACK_YAD:-1}"
-GUITOOL_WORKINGSTART_WANTED="${GUITOOL_WORKINGSTART_WANTED:-0}"
+GUITOOL_FALLBACK_YAD="${GUITOOL_FALLBACK_YAD:-1}"                 # 1 = warn and use another tool, 0 = el_error
+GUITOOL_WORKINGSTART_WANTED="${GUITOOL_WORKINGSTART_WANTED:-0}"   # 1 = re-show the working dialog after each dialog
 GUITOOL_NO_MARKUP="${GUITOOL_NO_MARKUP:-0}"
 GUITOOL_TIMEOUT="${GUITOOL_TIMEOUT:-}"
+GUITOOL_PULSE_INTERVAL="${GUITOOL_PULSE_INTERVAL:-0.5}"
 
-#-------------------------------------------------------------------------------
-# Minimal shims, only defined when the Elive functions are not loaded
-#-------------------------------------------------------------------------------
-if ! type el_info >/dev/null 2>&1; then el_info(){ echo "INFO: ${*}" >&2; }; fi
-if ! type el_warning >/dev/null 2>&1; then el_warning(){ echo "WARNING: ${*}" >&2; }; fi
-if ! type el_error >/dev/null 2>&1; then el_error(){ echo "ERROR: ${*}" >&2; }; fi
-if ! type eval_gettext >/dev/null 2>&1; then eval_gettext(){ printf '%s' "${1}"; }; fi
-if ! type el_resolution_get >/dev/null 2>&1; then
-    el_resolution_get(){ xdpyinfo 2>/dev/null | awk '/dimensions:/ { print $2; exit }'; }
+# ---- shims, only when the Elive API is not loaded -----------------------------
+if ! command -v el_info >/dev/null 2>&1; then
+  el_info(){ printf 'INFO: %s\n' "${*}" >&2; }
 fi
-if ! type el_check_variables >/dev/null 2>&1; then
-    el_check_variables(){
-        local rest_v="${1}|"
-        local name_v value_v
-        while [[ -n "${rest_v}" ]]; do
-            name_v="${rest_v%%|*}"
-            rest_v="${rest_v#*|}"
-            eval "value_v=\"\${${name_v}}\""
-            if [[ -z "${value_v}" ]]; then
-                el_error "missing variable: ${name_v}"
-                return 1
-            fi
-        done
-        return 0
-    }
+if ! command -v el_warning >/dev/null 2>&1; then
+  el_warning(){ printf 'WARNING: %s\n' "${*}" >&2; }
+fi
+if ! command -v el_error >/dev/null 2>&1; then
+  el_error(){ printf 'ERROR: %s\n' "${*}" >&2; }
+fi
+if ! command -v eval_gettext >/dev/null 2>&1; then
+  eval_gettext(){ printf '%s' "${1}"; }
+fi
+if ! command -v el_resolution_get >/dev/null 2>&1; then
+  el_resolution_get(){ xdpyinfo 2>/dev/null | awk '/dimensions:/{print $2; exit}'; }
+fi
+if ! command -v el_add_on_exit >/dev/null 2>&1; then
+  el_add_on_exit(){ trap "${1}" EXIT; }
+fi
+if ! command -v el_check_variables >/dev/null 2>&1; then
+  el_check_variables(){
+    local list_v="${1}|" name_v
+    while [[ -n "${list_v}" ]]; do
+      name_v="${list_v%%|*}"; list_v="${list_v#*|}"
+      [[ -z "${name_v}" ]] && continue
+      eval "[[ -n \"\${${name_v}}\" ]]" || { el_error "missing variable: ${name_v}"; return 1; }
+    done
+    return 0
+  }
 fi
 
 #===  FUNCTION  ================================================================
 #          NAME:  guitool_size_get
-#   DESCRIPTION:  Calculates a decent dialog size from the screen resolution
-#                 (fits 1024x768 and up, never bigger than 90% of the screen).
-#                 Fills GUITOOL_SIZE_a (--width/--height args, height omitted
-#                 when 0 = automatic). Refresh the cache: unset GUITOOL_RESOLUTION
-#    PARAMETERS:  $1 = type (msg|form|list|file|text|notebook), $2 = "print" to echo WxH
+#   DESCRIPTION:  Fill GUITOOL_SIZE_a (--width/--height) for a dialog type, from the real resolution
+#    PARAMETERS:  $1 = type (msg|form|list|file|text|notebook|calendar), $2 = "print" to echo WxH
 #       RETURNS:  0
-#       EXAMPLE:  guitool_size_get file print     # 1100x780 on a 1920x1200 screen
+#       EXAMPLE:  guitool_size_get list; yad --list "${GUITOOL_SIZE_a[@]}"
 #===============================================================================
 guitool_size_get(){
-    local type_v="${1:-msg}"
-    local print_v="${2}"
-    local re_v='^[0-9]+x[0-9]+$'
-    local spec_v pct_w_v pct_h_v min_w_v min_h_v max_w_v max_h_v
-    local screen_w_v screen_h_v width_v height_v
+  # >>> SIZE TUNING: % applied to the base screen ratios below (100 = big dialogs, 50 = half)
+  local percent_v="${GUITOOL_SIZE_PERCENT:-50}"
+  local type_v="${1}" print_v="${2}"
+  local spec_v pw_v ph_v minw_v minh_v maxw_v maxh_v scrw_v scrh_v w_v h_v
 
-    if [[ ! "${GUITOOL_RESOLUTION}" =~ ${re_v} ]]; then
-        GUITOOL_RESOLUTION="$( el_resolution_get 2>/dev/null )"
-        [[ "${GUITOOL_RESOLUTION}" =~ ${re_v} ]] || GUITOOL_RESOLUTION="1024x768"
-    fi
-    screen_w_v="${GUITOOL_RESOLUTION%x*}"
-    screen_h_v="${GUITOOL_RESOLUTION#*x}"
-
-    # pct_w pct_h min_w min_h max_w max_h  (height 0 = automatic)
-    case "${type_v}" in
-        form)     spec_v="45 0 460 0 760 0" ;;
-        list)     spec_v="60 60 600 400 1000 760" ;;
-        file)     spec_v="60 65 640 440 1100 800" ;;
-        text)     spec_v="60 65 600 420 1000 800" ;;
-        notebook) spec_v="55 60 600 400 900 700" ;;
-        *)        spec_v="40 0 380 0 640 0" ;;
-    esac
-    read -r pct_w_v pct_h_v min_w_v min_h_v max_w_v max_h_v <<< "${spec_v}"
-
-    width_v=$(( screen_w_v * pct_w_v / 100 ))
-    if (( width_v < min_w_v )); then width_v="${min_w_v}"; fi
-    if (( width_v > max_w_v )); then width_v="${max_w_v}"; fi
-    if (( width_v > screen_w_v * 90 / 100 )); then width_v=$(( screen_w_v * 90 / 100 )); fi
-
-    height_v=0
-    if (( pct_h_v > 0 )); then
-        height_v=$(( screen_h_v * pct_h_v / 100 ))
-        if (( height_v < min_h_v )); then height_v="${min_h_v}"; fi
-        if (( height_v > max_h_v )); then height_v="${max_h_v}"; fi
-        if (( height_v > screen_h_v * 90 / 100 )); then height_v=$(( screen_h_v * 90 / 100 )); fi
-    fi
-
-    GUITOOL_SIZE_a=(--width="${width_v}")
-    if (( height_v > 0 )); then GUITOOL_SIZE_a+=(--height="${height_v}"); fi
-    if [[ -n "${print_v}" ]]; then echo "${width_v}x${height_v}"; fi
+  GUITOOL_SIZE_a=()
+  if [[ "${GUITOOL_BACKEND}" == "dialog" ]]; then
+    [[ -n "${print_v}" ]] && echo "auto"
     return 0
+  fi
+
+  [[ "${GUITOOL_RESOLUTION}" == [0-9]*x[0-9]* ]] || GUITOOL_RESOLUTION="$(el_resolution_get 2>/dev/null)"
+  [[ "${GUITOOL_RESOLUTION}" == [0-9]*x[0-9]* ]] || GUITOOL_RESOLUTION="1024x768"
+  scrw_v="${GUITOOL_RESOLUTION%%x*}"
+  scrh_v="${GUITOOL_RESOLUTION#*x}"
+
+  # spec: pct_w pct_h (of screen, before percent_v)  min_w min_h  max_w max_h   (0 = automatic height)
+  case "${type_v}" in
+    form)     spec_v="50 0 420 0 700 0" ;;
+    list)     spec_v="60 60 520 320 900 600" ;;
+    file)     spec_v="60 65 560 360 900 640" ;;
+    text)     spec_v="60 65 520 340 900 640" ;;
+    notebook) spec_v="55 60 520 340 800 600" ;;
+    calendar) spec_v="30 0 280 0 340 0" ;;
+    *)        spec_v="40 0 340 0 560 0" ;;
+  esac
+  read -r pw_v ph_v minw_v minh_v maxw_v maxh_v <<< "${spec_v}"
+
+  w_v=$(( scrw_v * pw_v * percent_v / 10000 ))
+  h_v=$(( scrh_v * ph_v * percent_v / 10000 ))
+  [[ ${w_v} -lt ${minw_v} ]] && w_v="${minw_v}"
+  [[ ${w_v} -gt ${maxw_v} ]] && w_v="${maxw_v}"
+  [[ ${h_v} -lt ${minh_v} ]] && h_v="${minh_v}"
+  [[ ${maxh_v} -gt 0 && ${h_v} -gt ${maxh_v} ]] && h_v="${maxh_v}"
+  [[ ${w_v} -gt $(( scrw_v * 9 / 10 )) ]] && w_v=$(( scrw_v * 9 / 10 ))
+  [[ ${h_v} -gt $(( scrh_v * 9 / 10 )) ]] && h_v=$(( scrh_v * 9 / 10 ))
+  [[ ${ph_v} -eq 0 ]] && h_v=0
+
+  GUITOOL_SIZE_a=( "--width=${w_v}" )
+  [[ ${h_v} -gt 0 ]] && GUITOOL_SIZE_a+=( "--height=${h_v}" )
+  [[ -n "${print_v}" ]] && echo "${w_v}x${h_v}"
+
+  return 0
+}
+
+#===  FUNCTION  ================================================================
+#          NAME:  guitool_text
+#   DESCRIPTION:  Print a message adapted to the selected backend (dialog has no Pango markup)
+#    PARAMETERS:  $1 = text
+#       RETURNS:  0
+#       EXAMPLE:  text_v="$(guitool_text "<b>Hi</b>")"
+#===============================================================================
+guitool_text(){
+  if [[ "${GUITOOL_BACKEND}" == "dialog" ]]; then
+    printf '%s' "${1}" | sed -e 's/<[^>]*>//g' -e 's/&lt;/</g' -e 's/&gt;/>/g' -e 's/&amp;/\&/g'
+  else
+    printf '%s' "${1}"
+  fi
+  return 0
 }
 
 #===  FUNCTION  ================================================================
 #          NAME:  guitool_prepare
-#   DESCRIPTION:  Selects the backend from $guitool (yad|zenity), checks it is
-#                 usable and builds GUITOOL_BIN, GUITOOL_BACKEND and the base
-#                 command GUITOOL_CMD_a. Handles the zenity -> yad fallback
-#    PARAMETERS:  $1 = feature name (for messages), $2 = 1 if the feature is yad-only
-#       RETURNS:  0 on success, 1 if no usable tool / feature not available
+#   DESCRIPTION:  Choose the backend and build GUITOOL_BIN, GUITOOL_BACKEND and GUITOOL_CMD_a
+#    PARAMETERS:  $1 = feature name (for messages), $2 = tools supporting it (default "yad zenity dialog")
+#       RETURNS:  0 ok, 1 no usable tool (el_error already shown)
+#       EXAMPLE:  guitool_prepare font "yad" || return 1
 #===============================================================================
 guitool_prepare(){
-    local feature_v="${1}"
-    local yad_only_v="${2:-0}"
-    local want_v="${guitool%% *}"
-    local backend_v other_v ver_v
-    local re_v='GTK[+[:space:]]*2'
+  local feature_v="${1}" support_v="${2:-yad zenity dialog}"
+  local bin_v="${guitool%% *}" backend_v pick_v="" tool_v version_v
 
-    if [[ -z "${DISPLAY}${WAYLAND_DISPLAY}" ]] && type el_set_display_variables >/dev/null 2>&1; then
-        el_set_display_variables
-    fi
-    if [[ -z "${DISPLAY}${WAYLAND_DISPLAY}" ]]; then
-        el_warning "guitool: no graphical display available for '${feature_v}'"
-        return 1
-    fi
+  [[ -z "${bin_v}" ]] && bin_v="yad"
+  backend_v="${bin_v##*/}"
+  case "${backend_v}" in
+    yad|zenity|dialog) ;;
+    *) el_warning "guitool: unknown tool '${backend_v}', using yad"; bin_v="yad"; backend_v="yad" ;;
+  esac
+  [[ -z "${DISPLAY}" && "${backend_v}" != "dialog" ]] && el_set_display_variables 2>/dev/null
 
-    [[ -z "${want_v}" ]] && want_v="yad"
-    backend_v="${want_v##*/}"
-    case "${backend_v}" in
-        yad|zenity) ;;
-        *)
-            el_warning "guitool: unknown tool '${guitool}', using yad"
-            want_v="yad"
-            backend_v="yad"
-            ;;
+  if [[ " ${support_v} " == *" ${backend_v} "* ]] && command -v "${bin_v}" >/dev/null 2>&1; then
+    pick_v="${bin_v}"
+  else
+    if [[ " ${support_v} " != *" ${backend_v} "* && "${GUITOOL_FALLBACK_YAD}" != "1" ]]; then
+      el_error "guitool: '${feature_v}' not implemented in ${backend_v}"
+      return 1
+    fi
+    for tool_v in yad zenity dialog; do
+      [[ " ${support_v} " == *" ${tool_v} "* ]] || continue
+      command -v "${tool_v}" >/dev/null 2>&1 || continue
+      [[ "${tool_v}" != "dialog" && -z "${DISPLAY}" ]] && continue
+      pick_v="${tool_v}"
+      break
+    done
+    if [[ -z "${pick_v}" ]]; then
+      el_error "guitool: no tool available for '${feature_v}' (needs one of: ${support_v})"
+      return 1
+    fi
+    el_warning "guitool: '${feature_v}' is not available with ${backend_v}, using ${pick_v} instead"
+  fi
+
+  GUITOOL_BIN="${pick_v}"
+  GUITOOL_BACKEND="${pick_v##*/}"
+  GUITOOL_CMD_a=( "${GUITOOL_BIN}" )
+
+  case "${GUITOOL_BACKEND}" in
+    yad)
+      if [[ -z "${GUITOOL_YAD_GTK}" ]]; then
+        version_v="$("${GUITOOL_BIN}" --version 2>/dev/null)"
+        [[ "${version_v}" == *GTK*" 2."* ]] && GUITOOL_YAD_GTK=2 || GUITOOL_YAD_GTK=3
+      fi
+      GUITOOL_CMD_a+=( --title="${GUITOOL_TITLE}" --borders=15 --center --window-icon="${GUITOOL_ICON}" )
+      ;;
+    zenity)
+      if [[ -z "${GUITOOL_ZENITY_ICON}" ]]; then
+        "${GUITOOL_BIN}" --help-all 2>&1 | grep -q -- '--window-icon' && GUITOOL_ZENITY_ICON=1 || GUITOOL_ZENITY_ICON=0
+      fi
+      GUITOOL_CMD_a+=( --title="${GUITOOL_TITLE}" )
+      [[ "${GUITOOL_ZENITY_ICON}" == "1" ]] && GUITOOL_CMD_a+=( --window-icon="${GUITOOL_ICON}" )
+      ;;
+    dialog)
+      GUITOOL_CMD_a+=( --stdout --title "${GUITOOL_TITLE}" --cr-wrap )
+      ;;
+  esac
+
+  if [[ "${GUITOOL_NO_MARKUP}" == "1" && "${GUITOOL_BACKEND}" != "dialog" ]]; then
+    GUITOOL_CMD_a+=( --no-markup )
+  fi
+  if [[ -n "${GUITOOL_TIMEOUT}" && "${GUITOOL_TIMEOUT}" != *[!0-9]* ]]; then
+    case "${GUITOOL_BACKEND}" in
+      dialog) GUITOOL_CMD_a+=( --timeout "${GUITOOL_TIMEOUT}" ) ;;
+      *)      GUITOOL_CMD_a+=( --timeout="${GUITOOL_TIMEOUT}" ) ;;
     esac
+  fi
 
-    # selected tool not installed: try the other one
-    if ! command -v "${want_v}" >/dev/null 2>&1; then
-        other_v="zenity"
-        [[ "${backend_v}" == "zenity" ]] && other_v="yad"
-        if ! command -v "${other_v}" >/dev/null 2>&1; then
-            el_error "guitool: neither yad nor zenity are installed"
-            return 1
-        fi
-        el_warning "guitool: '${want_v}' not found, using ${other_v}"
-        want_v="${other_v}"
-        backend_v="${other_v}"
-    fi
-
-    # feature only implemented in yad
-    if [[ "${yad_only_v}" == "1" && "${backend_v}" != "yad" ]]; then
-        if (( GUITOOL_FALLBACK_YAD )) && command -v yad >/dev/null 2>&1; then
-            el_warning "guitool: '${feature_v}' is not implemented in zenity, falling back to yad"
-            want_v="yad"
-            backend_v="yad"
-        else
-            el_error "guitool: '${feature_v}' is not implemented in zenity"
-            return 1
-        fi
-    fi
-
-    GUITOOL_BIN="${want_v}"
-    GUITOOL_BACKEND="${backend_v}"
-    GUITOOL_CMD_a=("${want_v}" --title="${GUITOOL_TITLE}")
-
-    if [[ "${backend_v}" == "yad" ]]; then
-        GUITOOL_CMD_a+=(--borders=15 --center)
-        if [[ -z "${GUITOOL_YAD_GTK}" ]]; then
-            ver_v="$( "${want_v}" --version 2>/dev/null )"
-            GUITOOL_YAD_GTK=3
-            if [[ "${ver_v}" =~ ${re_v} ]]; then GUITOOL_YAD_GTK=2; fi
-        fi
-        if [[ -f "${GUITOOL_ICON}" ]]; then GUITOOL_CMD_a+=(--window-icon="${GUITOOL_ICON}"); fi
-    elif [[ -f "${GUITOOL_ICON}" ]]; then
-        # newer zenity versions dropped --window-icon, detect it once
-        if [[ -z "${GUITOOL_ZENITY_ICON}" ]]; then
-            GUITOOL_ZENITY_ICON="no"
-            if "${want_v}" --help-general 2>&1 | grep -q -- '--window-icon'; then GUITOOL_ZENITY_ICON="yes"; fi
-        fi
-        if [[ "${GUITOOL_ZENITY_ICON}" == "yes" ]]; then GUITOOL_CMD_a+=(--window-icon="${GUITOOL_ICON}"); fi
-    fi
-
-    if [[ "${GUITOOL_TIMEOUT}" =~ ^[0-9]+$ ]]; then GUITOOL_CMD_a+=(--timeout="${GUITOOL_TIMEOUT}"); fi
-    return 0
+  return 0
 }
 
 #===  FUNCTION  ================================================================
 #          NAME:  guitool_message
-#   DESCRIPTION:  info/error/warning/question dialogs. yad has no --info/--question,
-#                 so they are built with --image + buttons. With two buttons the
-#                 RIGHT one is the default (yad: exit code 0 = default response)
-#    PARAMETERS:  $1 = kind (info|error|warning|question), $2 = text,
-#                 $3 = LEFT button label, $4 = RIGHT (default) button label
-#       RETURNS:  0 = right button, 1 = left button, 2 = closed / Esc / timeout
+#   DESCRIPTION:  Message with 1 or 2 buttons; with two, the right one is the default/positive
+#    PARAMETERS:  $1 = kind (info|error|warning|question), $2 = text, $3 = left label (optional), $4 = right label
+#       RETURNS:  0 right button, 1 left button, 2 closed/Esc/timeout
+#       EXAMPLE:  guitool_message question "Sure?" "No" "Yes"
 #===============================================================================
 guitool_message(){
-    local kind_v="${1}"
-    local text_v="${2}"
-    local left_v="${3}"
-    local right_v="${4}"
-    local icon_v="dialog-${kind_v}"
-    local rc_v=0
-    local -a args_a
+  local kind_v="${1}" text_v="${2}" left_v="${3}" right_v="${4}" image_v rc_v=0
+  local btn_a=() opt_a=()
 
-    [[ "${kind_v}" == "info" ]] && icon_v="dialog-information"
-    guitool_size_get msg
+  [[ -z "${right_v}" ]] && right_v="$(TEXTDOMAIN="elive-tools" eval_gettext "OK")"
+  text_v="$(guitool_text "${text_v}")"
+  guitool_size_get msg
 
-    if [[ "${GUITOOL_BACKEND}" == "yad" ]]; then
-        args_a=(--image="${icon_v}" --text="${text_v}")
-        if [[ -n "${left_v}" ]]; then
-            args_a+=(--button="${left_v}:1" --button="${right_v}:0")
-        else
-            args_a+=(--button="gtk-ok:0")
-        fi
-    else
-        args_a=(--"${kind_v}" --text="${text_v}")
-        if [[ -n "${left_v}" ]]; then args_a+=(--ok-label="${right_v}" --cancel-label="${left_v}"); fi
-    fi
-    if (( GUITOOL_NO_MARKUP )); then args_a+=(--no-markup); fi
+  case "${kind_v}" in
+    error)    image_v="dialog-error" ;;
+    warning)  image_v="dialog-warning" ;;
+    question) image_v="dialog-question" ;;
+    *)        image_v="dialog-information" ;;
+  esac
 
-    "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" "${args_a[@]}" 2>/dev/null
-    rc_v=$?
-
-    case "${rc_v}" in
-        0) return 0 ;;
-        1) return 1 ;;
-        *) return 2 ;;
-    esac
+  case "${GUITOOL_BACKEND}" in
+    yad)
+      [[ -n "${left_v}" ]] && btn_a=( --button="${left_v}:1" )
+      "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --image="${image_v}" --text="${text_v}" "${btn_a[@]}" --button="${right_v}:0"
+      rc_v=$?
+      case "${rc_v}" in 0) return 0 ;; 1) return 1 ;; *) return 2 ;; esac
+      ;;
+    zenity)
+      if [[ -n "${left_v}" ]]; then
+        opt_a=( --question --cancel-label="${left_v}" )
+      else
+        opt_a=( "--${kind_v}" )
+      fi
+      "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" "${opt_a[@]}" --text="${text_v}" --ok-label="${right_v}"
+      rc_v=$?
+      case "${rc_v}" in 0) return 0 ;; 1) return 1 ;; *) return 2 ;; esac
+      ;;
+    dialog)
+      if [[ -z "${left_v}" ]]; then
+        "${GUITOOL_CMD_a[@]}" --ok-label "${right_v}" --msgbox "${text_v}" 0 0
+        rc_v=$?
+        [[ ${rc_v} -eq 0 ]] && return 0 || return 2
+      fi
+      # dialog puts "yes" on the left: swap labels so the positive/default is the right one
+      "${GUITOOL_CMD_a[@]}" --yes-label "${left_v}" --no-label "${right_v}" --default-button no --yesno "${text_v}" 0 0
+      rc_v=$?
+      case "${rc_v}" in 0) return 1 ;; 1) return 0 ;; *) return 2 ;; esac
+      ;;
+  esac
 }
 
 #===  FUNCTION  ================================================================
 #          NAME:  guitool_working
-#   DESCRIPTION:  Starts/stops the pulsating "working" dialog. The state lives in
-#                 files keyed by the main shell PID, so it also works when the
-#                 dialogs are called from $( ) subshells
-#    PARAMETERS:  $1 = start|stop, $2 = optional message
-#       RETURNS:  0 on success
+#   DESCRIPTION:  Pulsating "working" window in the background (dialog: one-shot infobox)
+#    PARAMETERS:  $1 = start|stop|status, $2 = message (optional, random if empty)
+#       RETURNS:  0 ok (status: 0 running, 1 not running)
+#       EXAMPLE:  guitool_working start "Installing"; do_work; guitool_working stop
 #===============================================================================
 guitool_working(){
-    local action_v="${1}"
-    local message_v="${2}"
-    local state_p="${TMPDIR:-/tmp}/.guitool-${USER:-user}-$$"
-    local pid_v=""
-    local -a args_a
+  local action_v="${1}" msg_v="${2}" pid_f="${TMPDIR:-/tmp}/.guitool-${USER}-$$.pid" pid_v n_v
+  local opt_a=()
 
-    [[ -f "${state_p}.pid" ]] && pid_v="$(<"${state_p}.pid")"
+  case "${action_v}" in
+    status)
+      [[ -s "${pid_f}" ]] && kill -0 "$(cat "${pid_f}")" 2>/dev/null
+      return $?
+      ;;
 
-    if [[ "${action_v}" == "stop" ]]; then
-        if [[ -n "${pid_v}" ]]; then kill "${pid_v}" 2>/dev/null; fi
-        rm -f "${state_p}.fifo" "${state_p}.pid"
-        GUITOOL_PROGRESS_PID=""
-        return 0
-    fi
+    start)
+      guitool_working status && return 0
+      guitool_prepare working || return 1
 
-    # already running: keep it
-    if [[ -n "${pid_v}" ]] && kill -0 "${pid_v}" 2>/dev/null; then return 0; fi
-    # do not display this visual helper in a ssh -Y session
-    if [[ "${DISPLAY}" == "localhost:10"* ]]; then return 0; fi
-
-    if [[ -z "${message_v}" ]]; then
-        case $(( RANDOM % 6 )) in
-            0) message_v="$( TEXTDOMAIN="elive-tools" eval_gettext "Elive is doing some magic..." )" ;;
-            1) message_v="$( TEXTDOMAIN="elive-tools" eval_gettext "Transferring bytes at the speed of light..." )" ;;
-            2) message_v="$( TEXTDOMAIN="elive-tools" eval_gettext "Arranging some atoms in the universe..." )" ;;
-            3) message_v="$( TEXTDOMAIN="elive-tools" eval_gettext "Mutating frogs with unicorns..." )" ;;
-            4) message_v="Dancing 'Staying Elive' by the Bee Gees..." ;;
-            5) message_v="$( TEXTDOMAIN="elive-tools" eval_gettext "Brewing Grog..." )" ;;
+      if [[ -z "${msg_v}" ]]; then
+        case "$(( RANDOM % 6 ))" in
+          0) msg_v="$(TEXTDOMAIN="elive-tools" eval_gettext "Working, please wait...")" ;;
+          1) msg_v="$(TEXTDOMAIN="elive-tools" eval_gettext "Doing some magic...")" ;;
+          2) msg_v="$(TEXTDOMAIN="elive-tools" eval_gettext "Almost there...")" ;;
+          3) msg_v="$(TEXTDOMAIN="elive-tools" eval_gettext "Staying Elive while we work...")" ;;
+          4) msg_v="$(TEXTDOMAIN="elive-tools" eval_gettext "Just a moment...")" ;;
+          *) msg_v="$(TEXTDOMAIN="elive-tools" eval_gettext "Processing, please be patient...")" ;;
         esac
-    fi
+      fi
+      GUITOOL_WORKING_MSG="${msg_v}"
 
-    guitool_size_get msg
-    if [[ "${GUITOOL_BACKEND}" == "yad" ]]; then
-        args_a=(--progress --pulsate --no-buttons --no-escape --auto-close --hide-text --text="${message_v}")
-    else
-        args_a=(--progress --pulsate --no-cancel --auto-close --text="${message_v}")
-    fi
+      if [[ "${GUITOOL_BACKEND}" == "dialog" ]]; then
+        "${GUITOOL_CMD_a[@]}" --infobox "$(guitool_text "${msg_v}")" 0 0 >/dev/null
+        return 0
+      fi
+      [[ "${DISPLAY}" == localhost:10* ]] && return 0
 
-    rm -f "${state_p}.fifo"
-    mkfifo "${state_p}.fifo" || return 1
-
-    # Launched inside a command substitution: no job-control noise ("[1] 1234"),
-    # the terminal is not blocked, and fd 3 keeps the fifo open (no EOF) while
-    # the dialog lives. yad only starts pulsating after reading some data.
-    pid_v="$(
-        exec 3<> "${state_p}.fifo"
-        echo "#" >&3
-        "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" "${args_a[@]}" < "${state_p}.fifo" >/dev/null 2>&1 &
-        echo "$!"
-    )"
-    printf '%s\n' "${pid_v}" > "${state_p}.pid"
-    GUITOOL_PROGRESS_PID="${pid_v}"
-
-    if (( ! GUITOOL_EXIT_HOOKED )) && type el_add_on_exit >/dev/null 2>&1; then
+      if [[ -z "${GUITOOL_WORKING_TRAP}" ]]; then
+        GUITOOL_WORKING_TRAP=1
         el_add_on_exit "guitool_working stop"
-        GUITOOL_EXIT_HOOKED=1
-    fi
-    return 0
-}
+      fi
 
-#===  FUNCTION  ================================================================
-#          NAME:  guitool
-#   DESCRIPTION:  Main entry point, see the mode list at the top of this file
-#    PARAMETERS:  $1 = mode, $2 = message, $3... = mode arguments
-#       RETURNS:  0 = yes / accepted, 1 = no / cancelled / error
-#       EXAMPLE:  name="$( guitool entry "Your name?" "John" )" || return 1
-#===============================================================================
-guitool(){
-    local mode_v="${1}"
-    local message_v="${2}"
-    local yad_only_v=0
-    local resume_v=1
-    local rc_v=0
-    local label_no_v label_yes_v
+      guitool_size_get msg
+      case "${GUITOOL_BACKEND}" in
+        yad) opt_a=( --progress --pulsate --no-buttons --no-escape --text="${msg_v}" ) ;;
+        *)   opt_a=( --progress --pulsate --no-cancel --auto-close --text="${msg_v}" ) ;;
+      esac
 
-    shift $(( $# < 2 ? $# : 2 ))
-    el_check_variables "mode_v" || return 1
+      # the feeder keeps sending data: yad only starts pulsating after it reads input
+      rm -f "${pid_f}"
+      (
+        (
+          while :; do
+            printf '#%s\n' "${msg_v}"
+            sleep "${GUITOOL_PULSE_INTERVAL:-0.5}"
+          done | sh -c 'echo $$ >"${0}"; exec "$@"' "${pid_f}" "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" "${opt_a[@]}"
+        ) >/dev/null 2>&1 </dev/null &
+      )
 
-    case "${mode_v}" in
-        working_stop)
-            guitool_working stop
-            return 0
-            ;;
-        working_start)
-            guitool_prepare "${mode_v}" || return 1
-            guitool_working start "${message_v}"
-            return $?
-            ;;
-        font|dnd|icons|print|html) yad_only_v=1 ;;
-        info|error|warning|question|rebootwanted) ;;
-        yesnoquestion|yesnoquestioninv|yesnoquestioninvbutcontinue) ;;
-        entry|password|file|files|dir|save|color|calendar|scale|text|textfile|progress) ;;
-        *)
-            el_error "guitool: unknown mode '${mode_v}'"
-            return 1
-            ;;
-    esac
+      n_v=0
+      while [[ ! -s "${pid_f}" && ${n_v} -lt 10 ]]; do sleep 0.1; n_v=$(( n_v + 1 )); done
+      ;;
 
-    guitool_prepare "${mode_v}" "${yad_only_v}" || return 1
+    stop)
+      [[ -s "${pid_f}" ]] || return 0
+      pid_v="$(cat "${pid_f}")"
+      kill "${pid_v}" 2>/dev/null
+      rm -f "${pid_f}"
+      ;;
+  esac
 
-    case "${mode_v}" in
-        info|error|warning)
-            el_check_variables "message_v" || return 1
-            guitool_message "${mode_v}" "${message_v}"
-            ;;
-        question|yesnoquestion)
-            el_check_variables "message_v" || return 1
-            label_no_v="$( TEXTDOMAIN="elive-tools" eval_gettext "No" )"
-            label_yes_v="$( TEXTDOMAIN="elive-tools" eval_gettext "Yes" )"
-            guitool_message question "${message_v}" "${label_no_v}" "${label_yes_v}"
-            rc_v=$?
-            (( rc_v == 0 )) || rc_v=1
-            ;;
-        yesnoquestioninv|yesnoquestioninvbutcontinue)
-            # safe answer "No" is the default (right button), success = LEFT button
-            el_check_variables "message_v" || return 1
-            label_yes_v="$( TEXTDOMAIN="elive-tools" eval_gettext "Yes, do that" )"
-            label_no_v="$( TEXTDOMAIN="elive-tools" eval_gettext "No" )"
-            if [[ "${mode_v}" == "yesnoquestioninvbutcontinue" ]]; then
-                label_no_v="$( TEXTDOMAIN="elive-tools" eval_gettext "No, continue" )"
-            fi
-            guitool_message question "${message_v}" "${label_yes_v}" "${label_no_v}"
-            rc_v=$?
-            if (( rc_v == 1 )); then rc_v=0; else rc_v=1; fi
-            ;;
-        rebootwanted)
-            el_check_variables "message_v" || return 1
-            label_no_v="$( TEXTDOMAIN="elive-tools" eval_gettext "Just continue" )"
-            label_yes_v="$( TEXTDOMAIN="elive-tools" eval_gettext "Reboot" )"
-            guitool_message question "${message_v}" "${label_no_v}" "${label_yes_v}"
-            rc_v=$?
-            if (( rc_v == 0 )); then
-                guitool_working stop
-                resume_v=0
-            else
-                rc_v=1
-            fi
-            ;;
-        *)
-            guitool_dialog "${mode_v}" "${message_v}" "$@"
-            rc_v=$?
-            [[ "${mode_v}" == "progress" ]] && resume_v=0
-            ;;
-    esac
-
-    if (( resume_v )) && (( GUITOOL_WORKINGSTART_WANTED )); then
-        guitool_working start
-    fi
-    return "${rc_v}"
-}
-
-#===  FUNCTION  ================================================================
-#          NAME:  guitool_dialog
-#   DESCRIPTION:  Single-widget dialogs of guitool (entry, files, color, ...).
-#                 Called by guitool, which has already prepared the backend
-#    PARAMETERS:  $1 = mode, $2 = message, $3... = mode arguments
-#       RETURNS:  0 accepted (result on stdout), 1 cancelled / error
-#===============================================================================
-guitool_dialog(){
-    local mode_v="${1}"
-    local message_v="${2}"
-    local size_v="msg"
-    local out_v="" tmp_f="" file_v="" arg_v="" rc_v=0
-    local day_v month_v year_v r_v g_v b_v
-    local re_v='^[0-9]{4}-[0-9]{1,2}-[0-9]{1,2}$'
-    local -a args_a
-    shift 2
-
-    case "${mode_v}" in
-        file|files|dir|save) size_v="file" ;;
-        text|textfile|html)  size_v="text" ;;
-        font|icons)          size_v="list" ;;
-    esac
-    guitool_size_get "${size_v}"
-
-    case "${mode_v}" in
-        entry|password)
-            if [[ "${GUITOOL_BACKEND}" == "yad" ]]; then
-                args_a=(--entry --text="${message_v}" --entry-text="${1}")
-                [[ "${mode_v}" == "password" ]] && args_a+=(--hide-text)
-            elif [[ "${mode_v}" == "password" ]]; then
-                args_a=(--password --title="${message_v}")
-            else
-                args_a=(--entry --text="${message_v}" --entry-text="${1}")
-            fi
-            ;;
-        file|files|dir|save)
-            if [[ "${GUITOOL_BACKEND}" == "yad" ]]; then args_a=(--file); else args_a=(--file-selection); fi
-            [[ -n "${message_v}" ]] && args_a+=(--title="${message_v}")
-            [[ -n "${1}" ]] && args_a+=(--filename="${1}")
-            case "${mode_v}" in
-                files) args_a+=(--multiple --separator=$'\n') ;;
-                dir)   args_a+=(--directory) ;;
-                save)
-                    args_a+=(--save)
-                    [[ "${GUITOOL_BACKEND}" == "yad" ]] && args_a+=(--confirm-overwrite)
-                    ;;
-            esac
-            (( $# )) && shift
-            for arg_v in "$@"; do args_a+=(--file-filter="${arg_v}"); done
-            ;;
-        color)
-            if [[ "${GUITOOL_BACKEND}" == "yad" ]]; then
-                args_a=(--color --mode=hex --picker)
-                [[ -n "${1}" ]] && args_a+=(--init-color="${1}")
-            else
-                args_a=(--color-selection --show-palette)
-                [[ -n "${1}" ]] && args_a+=(--color="${1}")
-            fi
-            ;;
-        font)
-            args_a=(--font)
-            [[ -n "${1}" ]] && args_a+=(--fontname="${1}")
-            ;;
-        calendar)
-            args_a=(--calendar --text="${message_v}" --date-format="%Y-%m-%d")
-            if [[ "${1}" =~ ${re_v} ]]; then
-                year_v="${1%%-*}"
-                month_v="${1#*-}"
-                day_v="${month_v#*-}"
-                month_v="${month_v%%-*}"
-                args_a+=(--year="${year_v}" --month="$(( 10#${month_v} ))" --day="$(( 10#${day_v} ))")
-            fi
-            ;;
-        scale)
-            args_a=(--scale --text="${message_v}" --min-value="${1:-0}" --max-value="${2:-100}" --value="${3:-50}" --step="${4:-1}")
-            ;;
-        text|textfile)
-            file_v="${1}"
-            if [[ "${mode_v}" == "text" ]]; then
-                tmp_f="$( mktemp "${TMPDIR:-/tmp}/.guitool-text-XXXXXX" )"
-                printf '%s\n' "${1}" > "${tmp_f}"
-                file_v="${tmp_f}"
-            fi
-            args_a=(--text-info --filename="${file_v}")
-            if [[ "${GUITOOL_BACKEND}" == "yad" ]]; then
-                args_a+=(--text="${message_v}" --wrap --button=gtk-close:0)
-            else
-                args_a+=(--title="${message_v:-${GUITOOL_TITLE}}")
-            fi
-            ;;
-        progress)
-            args_a=(--progress --text="${message_v}" --auto-close)
-            [[ "${1}" == "pulsate" ]] && args_a+=(--pulsate)
-            [[ "${GUITOOL_BACKEND}" == "yad" ]] && args_a+=(--button=gtk-cancel:1)
-            ;;
-        dnd)
-            args_a=(--dnd --text="${message_v}" --exit-on-drop=1)
-            ;;
-        icons)
-            args_a=(--icons --text="${message_v}" --read-dir="${1:-/usr/share/applications}" --button=gtk-close:0)
-            ;;
-        print)
-            args_a=(--print --title="${message_v:-${GUITOOL_TITLE}}" --filename="${1}" --type="${2:-TEXT}")
-            ;;
-        html)
-            if [[ "${GUITOOL_YAD_GTK}" == "2" ]]; then
-                el_error "guitool: html dialogs are not available in the GTK2 version of yad"
-                return 1
-            fi
-            args_a=(--html --browser --uri="${1}" --button=gtk-close:0)
-            ;;
-    esac
-
-    out_v="$( "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" "${args_a[@]}" 2>/dev/null )"
-    rc_v=$?
-    [[ -n "${tmp_f}" ]] && rm -f "${tmp_f}"
-    (( rc_v == 0 )) || return 1
-
-    # zenity returns "rgb(r,g,b)", normalize it to the "#rrggbb" that yad gives
-    if [[ "${mode_v}" == "color" && "${out_v}" == rgb* ]]; then
-        out_v="${out_v#*(}"
-        out_v="${out_v%)}"
-        out_v="${out_v// /}"
-        IFS=',' read -r r_v g_v b_v _ <<< "${out_v}"
-        printf -v out_v '#%02x%02x%02x' "${r_v}" "${g_v}" "${b_v}"
-    fi
-
-    if [[ -n "${out_v}" ]]; then printf '%s\n' "${out_v}"; fi
-    return 0
+  return 0
 }
 
 #===  FUNCTION  ================================================================
 #          NAME:  guitool_list
-#   DESCRIPTION:  List dialog. Output: one selected value per line (yad trailing
-#                 separators are removed, zenity multiple selection is one per line)
-#    PARAMETERS:  [--text msg] [--mode single|multiple|checklist|radiolist]
-#                 --columns "Col1|Col2" [--print-column N|all] [--] cell1 cell2 ...
-#                 (checklist/radiolist: first column holds TRUE/FALSE, prints col 2)
-#       RETURNS:  0 accepted, 1 cancelled / error
-#       EXAMPLE:  guitool_list --text "Pick" --mode checklist --columns "Use|Name" TRUE Apples FALSE Pears
+#   DESCRIPTION:  List dialog. In checklist/radiolist the first cell of each row must be TRUE/FALSE
+#    PARAMETERS:  [--text T] [--mode single|multiple|checklist|radiolist] [--columns "A|B"]
+#                 [--print-column N|all] -- cells...
+#       RETURNS:  0 and one value per line on stdout; 1 cancelled/error
+#       EXAMPLE:  guitool_list --mode checklist --columns "Pick|Name" -- TRUE Apple FALSE Pear
 #===============================================================================
 guitool_list(){
-    local text_v="" mode_v="single" columns_v="" print_v=""
-    local rest_v sep_v out_v rc_v
-    local -a args_a
+  local text_v="" mode_v="single" columns_v="" pcol_v="" ncols_v=0 check_v=0 noitems_v=0
+  local rest_v name_v tag_v item_v status_v cell_v n_v rc_v=0 out_v=""
+  local col_a=() opt_a=() row_a=()
 
-    while [[ "${1}" == --* ]]; do
-        case "${1}" in
-            --text)         text_v="${2}"; shift ;;
-            --mode)         mode_v="${2}"; shift ;;
-            --columns)      columns_v="${2}"; shift ;;
-            --print-column) print_v="${2}"; shift ;;
-            --)             shift; break ;;
-            *)              el_warning "guitool_list: unknown option '${1}'" ;;
-        esac
-        shift
-    done
-    el_check_variables "columns_v" || return 1
-    guitool_prepare "list" || return 1
-    guitool_size_get list
-
-    args_a=(--list --text="${text_v}")
-    rest_v="${columns_v}|"
-    while [[ -n "${rest_v}" ]]; do
-        args_a+=(--column="${rest_v%%|*}")
-        rest_v="${rest_v#*|}"
-    done
-
-    case "${mode_v}" in
-        multiple)  args_a+=(--multiple) ;;
-        checklist) args_a+=(--checklist); print_v="${print_v:-2}" ;;
-        radiolist) args_a+=(--radiolist); print_v="${print_v:-2}" ;;
+  while [[ $# -gt 0 ]]; do
+    case "${1}" in
+      --text)         text_v="${2}"; shift 2 ;;
+      --mode)         mode_v="${2}"; shift 2 ;;
+      --columns)      columns_v="${2}"; shift 2 ;;
+      --print-column) pcol_v="${2}"; shift 2 ;;
+      --)             shift; break ;;
+      *)              break ;;
     esac
-    print_v="${print_v:-1}"
+  done
 
-    if [[ "${GUITOOL_BACKEND}" == "yad" ]]; then
-        [[ "${print_v}" == "all" ]] && print_v=0
-        args_a+=(--print-column="${print_v}" --separator="|")
-    else
-        sep_v=$'\n'
-        if [[ "${print_v}" == "all" ]]; then print_v="ALL"; sep_v="|"; fi
-        args_a+=(--print-column="${print_v}" --separator="${sep_v}")
-    fi
-    args_a+=("$@")
+  case "${mode_v}" in
+    checklist|radiolist) check_v=1; : "${columns_v:=Pick|Item}"; : "${pcol_v:=2}" ;;
+    single|multiple)     : "${columns_v:=Item}"; : "${pcol_v:=1}" ;;
+    *) el_error "guitool_list: unknown mode '${mode_v}'"; return 1 ;;
+  esac
 
-    out_v="$( "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" "${args_a[@]}" 2>/dev/null )"
-    rc_v=$?
-    (( rc_v == 0 )) || return 1
+  rest_v="${columns_v}|"
+  while [[ -n "${rest_v}" ]]; do
+    name_v="${rest_v%%|*}"; rest_v="${rest_v#*|}"
+    col_a+=( --column="${name_v}" )
+    ncols_v=$(( ncols_v + 1 ))
+  done
 
-    if [[ "${GUITOOL_BACKEND}" == "yad" ]]; then
-        out_v="$( printf '%s\n' "${out_v}" | sed 's/|$//' )"
-    fi
-    if [[ -n "${out_v}" ]]; then printf '%s\n' "${out_v}"; fi
-    return 0
+  guitool_prepare list || return 1
+  guitool_size_get list
+  text_v="$(guitool_text "${text_v}")"
+
+  case "${GUITOOL_BACKEND}" in
+    yad)
+      case "${mode_v}" in multiple) opt_a=( --multiple ) ;; checklist) opt_a=( --checklist ) ;; radiolist) opt_a=( --radiolist ) ;; esac
+      [[ "${pcol_v}" == "all" ]] && pcol_v=0
+      out_v="$("${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --list --text="${text_v}" "${opt_a[@]}" "${col_a[@]}" --print-column="${pcol_v}" --separator='|' "${@}")"
+      rc_v=$?
+      out_v="$(printf '%s\n' "${out_v}" | sed 's/|$//')"
+      ;;
+    zenity)
+      case "${mode_v}" in multiple) opt_a=( --multiple ) ;; checklist) opt_a=( --checklist ) ;; radiolist) opt_a=( --radiolist ) ;; esac
+      [[ "${pcol_v}" == "all" ]] && pcol_v="ALL"
+      out_v="$("${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --list --text="${text_v}" "${opt_a[@]}" "${col_a[@]}" --print-column="${pcol_v}" --separator=$'\n' "${@}")"
+      rc_v=$?
+      ;;
+    dialog)
+      case "${mode_v}" in
+        single)          opt_a=( --menu ) ;;
+        multiple)        opt_a=( --separate-output --checklist ) ;;
+        checklist)       opt_a=( --separate-output --checklist ) ;;
+        radiolist)       opt_a=( --separate-output --radiolist ) ;;
+      esac
+      [[ "${pcol_v}" == "all" ]] && pcol_v=1
+      if [[ $(( ncols_v - check_v )) -eq 1 ]]; then
+        noitems_v=1
+        opt_a=( --no-items "${opt_a[@]}" )
+      fi
+      # rows: tag (print column) + item (other cells joined) [+ on/off]
+      while [[ ${ncols_v} -gt 0 && $# -ge ${ncols_v} ]]; do
+        tag_v=""; item_v=""; status_v="off"; n_v=1
+        while [[ ${n_v} -le ${ncols_v} ]]; do
+          cell_v="${1}"; shift
+          if [[ ${check_v} -eq 1 && ${n_v} -eq 1 ]]; then
+            [[ "${cell_v}" == [Tt][Rr][Uu][Ee] ]] && status_v="on"
+          elif [[ ${n_v} -eq ${pcol_v} ]]; then
+            tag_v="${cell_v}"
+          else
+            item_v="${item_v:+${item_v} | }${cell_v}"
+          fi
+          n_v=$(( n_v + 1 ))
+        done
+        row_a+=( "${tag_v}" )
+        [[ ${noitems_v} -eq 1 ]] || row_a+=( "${item_v}" )
+        [[ "${mode_v}" == "single" ]] || row_a+=( "${status_v}" )
+      done
+      out_v="$("${GUITOOL_CMD_a[@]}" "${opt_a[@]}" "${text_v}" 0 0 0 "${row_a[@]}")"
+      rc_v=$?
+      ;;
+  esac
+
+  [[ ${rc_v} -eq 0 ]] || return 1
+  [[ -n "${out_v}" ]] && printf '%s\n' "${out_v}"
+
+  return 0
 }
 
 #===  FUNCTION  ================================================================
 #          NAME:  guitool_fields_build
-#   DESCRIPTION:  Translates generic field specs into backend arguments. Fills the
-#                 arrays GUITOOL_FIELDS_a (options) and GUITOOL_VALUES_a (yad defaults)
-#    PARAMETERS:  $@ = "type|Label|default" ; types: entry password readonly number
-#                 check combo comboedit date file dir color font scale text label
-#                 (combo default: "a!^b!c" with ^ = preselected). No ':' or '|' in labels
-#       RETURNS:  0
+#   DESCRIPTION:  Convert field specs to backend options: fills GUITOOL_FIELDS_a and GUITOOL_VALUES_a
+#    PARAMETERS:  specs "type|Label|default"; types: entry password readonly number check combo comboedit
+#                 date file dir color font scale text label (combo default: ^low!mid!high)
+#       RETURNS:  0 ok, 1 unknown type for the backend
+#       EXAMPLE:  guitool_fields_build "entry|Name|Elive" "check|Enabled|TRUE"
 #===============================================================================
 guitool_fields_build(){
-    local spec_v type_v rest_v label_v default_v code_v
-    GUITOOL_FIELDS_a=()
-    GUITOOL_VALUES_a=()
+  local spec_v type_v label_v def_v rest_v suffix_v hidden_v row_v=0
 
-    for spec_v in "$@"; do
-        type_v="${spec_v%%|*}"
-        rest_v="${spec_v#*|}"
-        label_v="${rest_v%%|*}"
-        default_v=""
-        [[ "${rest_v}" == *"|"* ]] && default_v="${rest_v#*|}"
+  GUITOOL_FIELDS_a=()
+  GUITOOL_VALUES_a=()
 
-        if [[ "${GUITOOL_BACKEND}" == "yad" ]]; then
-            case "${type_v}" in
-                entry)     code_v="" ;;
-                password)  code_v=":H" ;;
-                readonly)  code_v=":RO" ;;
-                number)    code_v=":NUM" ;;
-                check)     code_v=":CHK" ;;
-                combo)     code_v=":CB" ;;
-                comboedit) code_v=":CBE" ;;
-                date)      code_v=":DT" ;;
-                file)      code_v=":FL" ;;
-                dir)       code_v=":DIR" ;;
-                color)     code_v=":CLR" ;;
-                font)      code_v=":FN" ;;
-                scale)     code_v=":SCL" ;;
-                text)      code_v=":TXT" ;;
-                label)     code_v=":LBL" ;;
-                *)
-                    el_warning "guitool: unknown field type '${type_v}', using entry"
-                    code_v=""
-                    ;;
-            esac
-            GUITOOL_FIELDS_a+=(--field="${label_v}${code_v}")
-            GUITOOL_VALUES_a+=("${default_v}")
-        else
-            case "${type_v}" in
-                password) GUITOOL_FIELDS_a+=(--add-password="${label_v}") ;;
-                combo)    GUITOOL_FIELDS_a+=(--add-combo="${label_v}" --combo-values="${default_v//\!/|}") ;;
-                date)     GUITOOL_FIELDS_a+=(--add-calendar="${label_v}") ;;
-                text)     GUITOOL_FIELDS_a+=(--add-multiline-entry="${label_v}") ;;
-                *)        GUITOOL_FIELDS_a+=(--add-entry="${label_v}") ;;
-            esac
-        fi
-    done
-    return 0
+  for spec_v in "${@}"; do
+    type_v="${spec_v%%|*}"
+    rest_v="${spec_v#*|}"
+    label_v="${rest_v%%|*}"
+    def_v=""
+    [[ "${rest_v}" == *"|"* ]] && def_v="${rest_v#*|}"
+    row_v=$(( row_v + 1 ))
+
+    case "${GUITOOL_BACKEND}" in
+      yad)
+        case "${type_v}" in
+          entry)     suffix_v="" ;;
+          password)  suffix_v=":H" ;;
+          readonly)  suffix_v=":RO" ;;
+          number)    suffix_v=":NUM" ;;
+          check)     suffix_v=":CHK" ;;
+          combo)     suffix_v=":CB" ;;
+          comboedit) suffix_v=":CBE" ;;
+          date)      suffix_v=":DT" ;;
+          file)      suffix_v=":FL" ;;
+          dir)       suffix_v=":DIR" ;;
+          color)     suffix_v=":CLR" ;;
+          font)      suffix_v=":FN" ;;
+          scale)     suffix_v=":SCL" ;;
+          text)      suffix_v=":TXT" ;;
+          label)     suffix_v=":LBL" ;;
+          *) el_error "guitool: unknown field type '${type_v}'"; return 1 ;;
+        esac
+        GUITOOL_FIELDS_a+=( --field="${label_v}${suffix_v}" )
+        GUITOOL_VALUES_a+=( "${def_v}" )
+        ;;
+      zenity)
+        def_v="${def_v//\^/}"
+        case "${type_v}" in
+          entry)    GUITOOL_FIELDS_a+=( --add-entry="${label_v}" ) ;;
+          password) GUITOOL_FIELDS_a+=( --add-password="${label_v}" ) ;;
+          date)     GUITOOL_FIELDS_a+=( --add-calendar="${label_v}" ) ;;
+          combo)    GUITOOL_FIELDS_a+=( --add-combo="${label_v}" --combo-values="${def_v//\!/|}" ) ;;
+          text)     GUITOOL_FIELDS_a+=( --add-multiline-entry="${label_v}" ) ;;
+          *) el_error "guitool: field type '${type_v}' not implemented in zenity"; return 1 ;;
+        esac
+        ;;
+      dialog)
+        case "${type_v}" in
+          entry)    hidden_v=0 ;;
+          password) hidden_v=1 ;;
+          *) el_error "guitool: field type '${type_v}' not implemented in dialog"; return 1 ;;
+        esac
+        GUITOOL_FIELDS_a+=( "${label_v}" "${row_v}" 1 "${def_v}" "${row_v}" 24 30 0 "${hidden_v}" )
+        ;;
+    esac
+  done
+
+  return 0
 }
 
 #===  FUNCTION  ================================================================
 #          NAME:  guitool_form
-#   DESCRIPTION:  Form dialog. Output: values separated by '|' (no trailing one),
-#                 dates as YYYY-MM-DD. zenity only handles entry, password,
-#                 combo, date and text fields; other types trigger the yad fallback
-#    PARAMETERS:  $1 = message, $2... = field specs (see guitool_fields_build)
-#       RETURNS:  0 accepted, 1 cancelled / error
-#       EXAMPLE:  guitool_form "Account" "entry|User|bob" "password|Password" "check|Admin|TRUE"
+#   DESCRIPTION:  Form with several fields; output is the values separated by "|" (dates YYYY-MM-DD)
+#    PARAMETERS:  $1 = message, then specs "type|Label|default" (see guitool_fields_build)
+#       RETURNS:  0 ok, 1 cancelled/error
+#       EXAMPLE:  guitool_form "Login" "entry|User|" "password|Password|"
 #===============================================================================
 guitool_form(){
-    local message_v="${1}"
-    local spec_v out_v rc_v
-    local need_yad_v=0
-    local -a args_a
-    shift
+  local text_v="${1}" spec_v type_v need_v="yad zenity dialog" rc_v=0 out_v=""
 
-    for spec_v in "$@"; do
-        case "${spec_v%%|*}" in
-            entry|password|combo|date|text) ;;
-            *) need_yad_v=1 ;;
-        esac
-    done
-    guitool_prepare "form" "${need_yad_v}" || return 1
-    guitool_size_get form
-    guitool_fields_build "$@"
+  shift $(( $# < 1 ? $# : 1 ))
+  [[ $# -eq 0 ]] && { el_error "guitool_form: no fields given"; return 1; }
 
-    if [[ "${GUITOOL_BACKEND}" == "yad" ]]; then
-        args_a=(--form --text="${message_v}" --separator="|" --date-format="%Y-%m-%d" "${GUITOOL_FIELDS_a[@]}" "${GUITOOL_VALUES_a[@]}")
-    else
-        args_a=(--forms --text="${message_v}" --separator="|" --forms-date-format="%Y-%m-%d" "${GUITOOL_FIELDS_a[@]}")
-    fi
+  for spec_v in "${@}"; do
+    type_v="${spec_v%%|*}"
+    case "${type_v}" in
+      entry|password) ;;
+      combo|date|text) [[ "${need_v}" == *dialog* ]] && need_v="yad zenity" ;;
+      *) need_v="yad" ;;
+    esac
+  done
 
-    out_v="$( "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" "${args_a[@]}" 2>/dev/null )"
-    rc_v=$?
-    (( rc_v == 0 )) || return 1
+  guitool_prepare form "${need_v}" || return 1
+  guitool_fields_build "${@}" || return 1
+  guitool_size_get form
+  text_v="$(guitool_text "${text_v}")"
 
-    if [[ "${GUITOOL_BACKEND}" == "yad" ]]; then out_v="${out_v%|}"; fi
-    printf '%s\n' "${out_v}"
-    return 0
+  case "${GUITOOL_BACKEND}" in
+    yad)
+      out_v="$("${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --form --text="${text_v}" --date-format=%Y-%m-%d "${GUITOOL_FIELDS_a[@]}" "${GUITOOL_VALUES_a[@]}")"
+      rc_v=$?
+      out_v="${out_v%|}"
+      ;;
+    zenity)
+      out_v="$("${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --forms --text="${text_v}" --forms-date-format=%Y-%m-%d --separator='|' "${GUITOOL_FIELDS_a[@]}")"
+      rc_v=$?
+      ;;
+    dialog)
+      out_v="$("${GUITOOL_CMD_a[@]}" --mixedform "${text_v}" 0 0 "${#}" "${GUITOOL_FIELDS_a[@]}")"
+      rc_v=$?
+      out_v="$(printf '%s' "${out_v}" | tr '\n' '|')"
+      out_v="${out_v%|}"
+      ;;
+  esac
+
+  [[ ${rc_v} -eq 0 ]] || return 1
+  printf '%s\n' "${out_v}"
+
+  return 0
 }
 
 #===  FUNCTION  ================================================================
 #          NAME:  guitool_notebook
-#   DESCRIPTION:  yad-only notebook (or paned) of forms, using yad plug dialogs.
-#                 Output: one line per tab with its '|' separated values
-#    PARAMETERS:  [--paned] "Tab label" spec... -- "Tab label" spec... (-- between tabs)
-#       RETURNS:  0 accepted, 1 cancelled / error
-#       EXAMPLE:  guitool_notebook "General" "entry|Name" -- "More" "check|Enabled|TRUE"
+#   DESCRIPTION:  Tabbed forms (yad only); prints one line per tab with its values separated by "|"
+#    PARAMETERS:  [--paned] "Tab" spec... -- "Tab" spec... -- ...
+#       RETURNS:  0 ok, 1 cancelled/error
+#       EXAMPLE:  guitool_notebook "Basic" "entry|Name|" -- "More" "check|Enabled|TRUE"
 #===============================================================================
 guitool_notebook(){
-    local mode_v="notebook"
-    local key_v tmp_d label_v pid_v out_v
-    local tab_v=0 n_v=1 waited_v rc_v
-    local -a specs_a tabs_a pids_a
+  local paned_v=0 key_v=$(( RANDOM + 1000 )) tabnum_v=0 tab_v="" arg_v pid_v alive_v n_v rc_v=0 dir_v out_v
+  local spec_a=() tabs_a=() pids_a=()
 
-    if [[ "${1}" == "--paned" ]]; then mode_v="paned"; shift; fi
-    guitool_prepare "${mode_v}" 1 || return 1
-    guitool_size_get notebook
+  [[ "${1}" == "--paned" ]] && { paned_v=1; shift; }
+  guitool_prepare notebook "yad" || return 1
+  guitool_size_get notebook
+  dir_v="$(mktemp -d)" || return 1
 
-    key_v=$(( $$ + RANDOM ))
-    tmp_d="$( mktemp -d "${TMPDIR:-/tmp}/.guitool-nb-XXXXXX" )" || return 1
-
-    while (( $# )); do
-        label_v="${1}"
-        shift
-        specs_a=()
-        while (( $# )) && [[ "${1}" != "--" ]]; do
-            specs_a+=("${1}")
-            shift
-        done
-        (( $# )) && shift
-
-        tab_v=$(( tab_v + 1 ))
-        tabs_a+=(--tab="${label_v}")
-        guitool_fields_build "${specs_a[@]}"
-        # each plug writes its own result file (output order is undefined otherwise)
-        pid_v="$(
-            "${GUITOOL_BIN}" --plug="${key_v}" --tabnum="${tab_v}" --form --separator="|" \
-                "${GUITOOL_FIELDS_a[@]}" "${GUITOOL_VALUES_a[@]}" > "${tmp_d}/tab_${tab_v}" 2>/dev/null &
-            echo "$!"
-        )"
-        pids_a+=("${pid_v}")
-    done
-
-    if [[ "${mode_v}" == "paned" ]]; then
-        "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --paned --key="${key_v}" --orient=horizontal 2>/dev/null
+  # every tab is a plug form writing its result to its own file (plug output order is undefined)
+  for arg_v in "${@}" "--"; do
+    if [[ "${arg_v}" == "--" ]]; then
+      [[ -z "${tab_v}" ]] && continue
+      tabnum_v=$(( tabnum_v + 1 ))
+      guitool_fields_build "${spec_a[@]}" || continue
+      "${GUITOOL_BIN}" --plug="${key_v}" --tabnum="${tabnum_v}" --borders=10 --form --date-format=%Y-%m-%d \
+        "${GUITOOL_FIELDS_a[@]}" "${GUITOOL_VALUES_a[@]}" >"${dir_v}/${tabnum_v}" 2>/dev/null &
+      pids_a+=( $! )
+      tabs_a+=( --tab="${tab_v}" )
+      tab_v=""
+      spec_a=()
+    elif [[ -z "${tab_v}" ]]; then
+      tab_v="${arg_v}"
     else
-        "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --notebook --key="${key_v}" "${tabs_a[@]}" 2>/dev/null
+      spec_a+=( "${arg_v}" )
     fi
-    rc_v=$?
+  done
 
-    # let the plugs flush their results (max ~2s)
-    for pid_v in "${pids_a[@]}"; do
-        waited_v=0
-        while kill -0 "${pid_v}" 2>/dev/null && (( waited_v < 20 )); do
-            sleep 0.1
-            waited_v=$(( waited_v + 1 ))
-        done
+  if [[ ${tabnum_v} -eq 0 ]]; then
+    el_error "guitool_notebook: no tabs given"
+    rm -rf "${dir_v}"
+    return 1
+  fi
+
+  if [[ ${paned_v} -eq 1 ]]; then
+    "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --paned --key="${key_v}" --orient=horizontal
+  else
+    "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --notebook --key="${key_v}" "${tabs_a[@]}"
+  fi
+  rc_v=$?
+
+  n_v=0
+  while [[ ${n_v} -lt 20 ]]; do          # wait up to ~2s for the plugs to write their output
+    alive_v=0
+    for pid_v in "${pids_a[@]}"; do kill -0 "${pid_v}" 2>/dev/null && alive_v=1; done
+    [[ ${alive_v} -eq 0 ]] && break
+    sleep 0.1
+    n_v=$(( n_v + 1 ))
+  done
+  kill "${pids_a[@]}" 2>/dev/null
+
+  if [[ ${rc_v} -eq 0 ]]; then
+    n_v=1
+    while [[ ${n_v} -le ${tabnum_v} ]]; do
+      out_v="$(cat "${dir_v}/${n_v}" 2>/dev/null)"
+      printf '%s\n' "${out_v%|}"
+      n_v=$(( n_v + 1 ))
     done
+  fi
+  rm -rf "${dir_v}"
 
-    if (( rc_v == 0 )); then
-        while (( n_v <= tab_v )); do
-            out_v="$(<"${tmp_d}/tab_${n_v}")"
-            printf '%s\n' "${out_v%|}"
-            n_v=$(( n_v + 1 ))
-        done
-    fi
-    rm -rf "${tmp_d}"
-    (( rc_v == 0 )) || return 1
-    return 0
+  return $(( rc_v == 0 ? 0 : 1 ))
 }
 
 #===  FUNCTION  ================================================================
 #          NAME:  guitool_paned
-#   DESCRIPTION:  yad-only dialog with two panes (two forms), same syntax as guitool_notebook
-#    PARAMETERS:  "Pane label" spec... -- "Pane label" spec...
+#   DESCRIPTION:  Two forms side by side (yad only), same syntax as guitool_notebook
+#    PARAMETERS:  "Left" spec... -- "Right" spec...
+#       RETURNS:  same as guitool_notebook
+#       EXAMPLE:  guitool_paned "Left" "entry|A|" -- "Right" "entry|B|"
 #===============================================================================
 guitool_paned(){
-    guitool_notebook --paned "$@"
+  guitool_notebook --paned "${@}"
 }
 
 #===  FUNCTION  ================================================================
 #          NAME:  guitool_multiprogress
-#   DESCRIPTION:  yad-only dialog with several progress bars. Feed stdin with
-#                 "N:percentage" or "N:#label" lines (N = bar number, from 1)
-#    PARAMETERS:  $1 = message, $2... = bar labels
-#       RETURNS:  0 finished / accepted, 1 cancelled / error
+#   DESCRIPTION:  Several progress bars (yad only); stdin lines "N:percent" or "N:#label"
+#    PARAMETERS:  $1 = message, then one label per bar
+#       RETURNS:  0 completed, 1 cancelled/error
+#       EXAMPLE:  (echo "1:50"; echo "2:100") | guitool_multiprogress "Work" "Download" "Install"
 #===============================================================================
 guitool_multiprogress(){
-    local message_v="${1}"
-    local bar_v
-    local -a args_a
-    shift
+  local text_v="${1}" bar_v rc_v=0
+  local bar_a=()
 
-    guitool_prepare "multiprogress" 1 || return 1
-    guitool_size_get msg
-    args_a=(--multi-progress --text="${message_v}" --auto-close --button=gtk-cancel:1)
-    for bar_v in "$@"; do args_a+=(--bar="${bar_v}:NORM"); done
+  shift $(( $# < 1 ? $# : 1 ))
+  [[ $# -eq 0 ]] && { el_error "guitool_multiprogress: at least one bar label is needed"; return 1; }
 
-    "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" "${args_a[@]}" 2>/dev/null || return 1
-    return 0
+  guitool_prepare multiprogress "yad" || return 1
+  guitool_size_get msg
+  for bar_v in "${@}"; do bar_a+=( --bar="${bar_v}:NORM" ); done
+
+  "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --multi-progress --text="$(guitool_text "${text_v}")" --auto-close "${bar_a[@]}"
+  rc_v=$?
+
+  return $(( rc_v == 0 ? 0 : 1 ))
 }
 
 #===  FUNCTION  ================================================================
 #          NAME:  guitool_notification
-#   DESCRIPTION:  System tray icon. Blocks until clicked (yad: or until "command"
-#                 runs) unless seconds is given: then it is shown for N seconds.
-#                 (zenity does not support the click command)
-#    PARAMETERS:  $1 = tooltip, $2 = icon name/file, $3 = command (yad), $4 = seconds
-#       RETURNS:  0
-#       EXAMPLE:  guitool_notification "Update ready" "software-update-available" "" 5
+#   DESCRIPTION:  Tray icon (yad, zenity); zenity ignores the click command
+#    PARAMETERS:  $1 = tooltip, $2 = icon (optional), $3 = command on click (optional), $4 = seconds to show (optional)
+#       RETURNS:  0 ok, 1 error
+#       EXAMPLE:  guitool_notification "Update ready" "" "" 5
 #===============================================================================
 guitool_notification(){
-    local text_v="${1}"
-    local icon_v="${2:-dialog-information}"
-    local command_v="${3}"
-    local seconds_v="${4:-0}"
-    local pid_v
-    local -a args_a
+  local tip_v="${1}" icon_v="${2:-${GUITOOL_ICON}}" cmd_v="${3}" secs_v="${4}" pid_v
+  local opt_a=()
 
-    guitool_prepare "notification" || return 1
-    if [[ "${GUITOOL_BACKEND}" == "yad" ]]; then
-        args_a=(--notification --text="${text_v}" --image="${icon_v}")
-        [[ -n "${command_v}" ]] && args_a+=(--command="${command_v}")
-    else
-        args_a=(--notification --text="${text_v}" --icon="${icon_v}")
-        [[ -n "${command_v}" ]] && el_warning "guitool: click commands are not implemented in zenity notifications"
-    fi
+  el_check_variables "tip_v" || return 1
+  guitool_prepare notification "yad zenity" || return 1
 
-    if (( seconds_v > 0 )); then
-        pid_v="$( "${GUITOOL_CMD_a[@]}" "${args_a[@]}" >/dev/null 2>&1 & echo "$!" )"
-        sleep "${seconds_v}"
-        kill "${pid_v}" 2>/dev/null
-        return 0
-    fi
-    "${GUITOOL_CMD_a[@]}" "${args_a[@]}" 2>/dev/null
-    return 0
+  case "${GUITOOL_BACKEND}" in
+    yad)
+      opt_a=( --notification --image="${icon_v}" --text="${tip_v}" )
+      [[ -n "${cmd_v}" ]] && opt_a+=( --command="${cmd_v}" )
+      ;;
+    *)
+      opt_a=( --notification --text="${tip_v}" --window-icon="${icon_v}" )
+      [[ -n "${cmd_v}" ]] && el_warning "guitool: the notification command is ignored by zenity"
+      ;;
+  esac
+
+  if [[ -n "${secs_v}" ]]; then
+    "${GUITOOL_CMD_a[@]}" "${opt_a[@]}" >/dev/null 2>&1 &
+    pid_v=$!
+    sleep "${secs_v}"
+    kill "${pid_v}" 2>/dev/null
+  else
+    "${GUITOOL_CMD_a[@]}" "${opt_a[@]}"
+  fi
+
+  return 0
+}
+
+#===  FUNCTION  ================================================================
+#          NAME:  guitool_dialog
+#   DESCRIPTION:  The simple dialogs (called by guitool after the backend is prepared)
+#    PARAMETERS:  $1 = mode, $2 = message/title, rest = mode arguments (see the top of this file)
+#       RETURNS:  0 accepted (result on stdout), 1 cancelled/error
+#       EXAMPLE:  name_v="$(guitool entry "Your name?" "Elive")"
+#===============================================================================
+guitool_dialog(){
+  local mode_v="${1}" msg_v="${2}" size_v="msg" rc_v=0 out_v="" tmp_f="" file_v="" start_v=""
+  local a1_v a2_v a3_v a4_v y_v m_v d_v nums_v r_v g_v b_v i_v
+  local opt_a=()
+
+  shift $(( $# < 2 ? $# : 2 ))
+  case "${mode_v}" in
+    file|files|dir|save)           size_v="file" ;;
+    text|textfile|textedit|log)    size_v="text" ;;
+    calendar)                      size_v="calendar" ;;
+  esac
+  guitool_size_get "${size_v}"
+  msg_v="$(guitool_text "${msg_v}")"
+
+  case "${mode_v}" in
+    entry|password)
+      case "${GUITOOL_BACKEND}" in
+        dialog)
+          [[ "${mode_v}" == "password" ]] && opt_a=( --insecure --passwordbox ) || opt_a=( --inputbox )
+          out_v="$("${GUITOOL_CMD_a[@]}" "${opt_a[@]}" "${msg_v}" 0 0 "${1}")"
+          rc_v=$?
+          ;;
+        *)
+          [[ "${mode_v}" == "password" ]] && opt_a=( --hide-text )
+          out_v="$("${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --entry --text="${msg_v}" --entry-text="${1}" "${opt_a[@]}")"
+          rc_v=$?
+          ;;
+      esac
+      ;;
+
+    file|files|dir|save)
+      start_v="${1}"
+      shift $(( $# < 1 ? $# : 1 ))
+      if [[ "${GUITOOL_BACKEND}" == "dialog" ]]; then
+        [[ "${mode_v}" == "dir" ]] && opt_a=( --dselect ) || opt_a=( --fselect )
+        out_v="$("${GUITOOL_CMD_a[@]}" "${opt_a[@]}" "${start_v:-${PWD}/}" 14 70)"
+        rc_v=$?
+      else
+        [[ "${GUITOOL_BACKEND}" == "yad" ]] && opt_a=( --file ) || opt_a=( --file-selection )
+        case "${mode_v}" in
+          files) opt_a+=( --multiple --separator=$'\n' ) ;;
+          dir)   opt_a+=( --directory ) ;;
+          save)  opt_a+=( --save --confirm-overwrite ) ;;
+        esac
+        [[ -n "${start_v}" ]] && opt_a+=( --filename="${start_v}" )
+        [[ -n "${msg_v}" ]] && opt_a+=( --title="${msg_v}" )
+        for a1_v in "${@}"; do opt_a+=( --file-filter="${a1_v}" ); done
+        out_v="$("${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" "${opt_a[@]}")"
+        rc_v=$?
+      fi
+      ;;
+
+    color)
+      if [[ "${GUITOOL_BACKEND}" == "yad" ]]; then
+        opt_a=( --color --mode=hex )
+        [[ -n "${1}" ]] && opt_a+=( --init-color="${1}" )
+      else
+        opt_a=( --color-selection )
+        [[ -n "${1}" ]] && opt_a+=( --color="${1}" )
+      fi
+      out_v="$("${GUITOOL_CMD_a[@]}" "${opt_a[@]}")"
+      rc_v=$?
+      if [[ "${GUITOOL_BACKEND}" == "zenity" && ${rc_v} -eq 0 && -n "${out_v}" ]]; then
+        nums_v="${out_v//[!0-9,]/}"                       # rgb(52,101,164) -> 52,101,164
+        r_v="${nums_v%%,*}"; nums_v="${nums_v#*,}"
+        g_v="${nums_v%%,*}"; b_v="${nums_v#*,}"; b_v="${b_v%%,*}"
+        out_v="$(printf '#%02x%02x%02x' "${r_v}" "${g_v}" "${b_v}")"
+      fi
+      ;;
+
+    font)
+      [[ -n "${1}" ]] && opt_a=( --fontname="${1}" )
+      out_v="$("${GUITOOL_CMD_a[@]}" --font "${opt_a[@]}")"
+      rc_v=$?
+      ;;
+
+    calendar)
+      a1_v="${1:-$(date +%Y-%m-%d)}"
+      y_v="${a1_v%%-*}"; a2_v="${a1_v#*-}"
+      m_v=$(( 10#${a2_v%%-*} )); d_v=$(( 10#${a2_v#*-} ))
+      if [[ "${GUITOOL_BACKEND}" == "dialog" ]]; then
+        out_v="$("${GUITOOL_CMD_a[@]}" --date-format "%Y-%m-%d" --calendar "${msg_v}" 0 0 "${d_v}" "${m_v}" "${y_v}")"
+      else
+        out_v="$("${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --calendar --text="${msg_v}" --day="${d_v}" --month="${m_v}" --year="${y_v}" --date-format=%Y-%m-%d)"
+      fi
+      rc_v=$?
+      ;;
+
+    scale)
+      a1_v="${1:-0}"; a2_v="${2:-100}"; a3_v="${3:-50}"; a4_v="${4:-1}"
+      if [[ "${GUITOOL_BACKEND}" == "dialog" ]]; then
+        out_v="$("${GUITOOL_CMD_a[@]}" --rangebox "${msg_v}" 0 0 "${a1_v}" "${a2_v}" "${a3_v}")"
+      else
+        out_v="$("${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --scale --text="${msg_v}" --min-value="${a1_v}" --max-value="${a2_v}" --value="${a3_v}" --step="${a4_v}")"
+      fi
+      rc_v=$?
+      ;;
+
+    text|textfile|textedit)
+      file_v="${1}"
+      if [[ "${mode_v}" != "textfile" ]]; then
+        tmp_f="$(mktemp)" || return 1
+        printf '%s\n' "${1}" >"${tmp_f}"
+        file_v="${tmp_f}"
+      fi
+      if [[ ! -r "${file_v}" ]]; then
+        el_error "guitool: cannot read '${file_v}'"
+        return 1
+      fi
+      if [[ "${GUITOOL_BACKEND}" == "dialog" ]]; then
+        [[ "${mode_v}" == "textedit" ]] && opt_a=( --editbox ) || opt_a=( --textbox )
+        out_v="$("${GUITOOL_CMD_a[@]}" "${opt_a[@]}" "${file_v}" 0 0)"
+      else
+        opt_a=( --text-info --filename="${file_v}" )
+        [[ "${GUITOOL_BACKEND}" == "yad" ]] && opt_a+=( --wrap )
+        [[ "${mode_v}" == "textedit" ]] && opt_a+=( --editable )
+        [[ -n "${msg_v}" ]] && opt_a+=( --title="${msg_v}" )
+        out_v="$("${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" "${opt_a[@]}")"
+      fi
+      rc_v=$?
+      ;;
+
+    progress)
+      case "${GUITOOL_BACKEND}" in
+        dialog)
+          # "#text" lines -> dialog "XXX" blocks
+          awk 'BEGIN{p=0} /^#/{print "XXX"; print p; print substr($0,2); print "XXX"; fflush(); next} {p=$0; print; fflush()}' \
+            | "${GUITOOL_CMD_a[@]}" --gauge "${msg_v}" 0 0
+          ;;
+        *)
+          opt_a=( --progress --text="${msg_v}" --auto-close )
+          [[ "${1}" == "pulsate" ]] && opt_a+=( --pulsate )
+          "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" "${opt_a[@]}"
+          ;;
+      esac
+      rc_v=$?
+      ;;
+
+    log)
+      case "${GUITOOL_BACKEND}" in
+        dialog) "${GUITOOL_CMD_a[@]}" --programbox "${msg_v}" 0 0 ;;
+        yad)    "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --text-info --tail --wrap --title="${msg_v:-${GUITOOL_TITLE}}" ;;
+        *)      "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --text-info --auto-scroll --title="${msg_v:-${GUITOOL_TITLE}}" ;;
+      esac
+      rc_v=$?
+      ;;
+
+    countdown)
+      a1_v="${1:-10}"
+      if [[ "${GUITOOL_BACKEND}" == "dialog" ]]; then
+        "${GUITOOL_CMD_a[@]}" --pause "${msg_v}" 0 0 "${a1_v}"
+      else
+        i_v=0
+        {
+          while [[ ${i_v} -lt ${a1_v} ]]; do
+            printf '#%s (%s)\n' "${msg_v}" "$(( a1_v - i_v ))"
+            printf '%s\n' "$(( i_v * 100 / a1_v ))"
+            sleep 1
+            i_v=$(( i_v + 1 ))
+          done
+          echo 100
+        } | "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --progress --text="${msg_v}" --auto-close
+      fi
+      rc_v=$?
+      ;;
+
+    dnd)
+      out_v="$("${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --dnd --text="${msg_v}" --exit-on-drop=1)"
+      rc_v=$?
+      ;;
+
+    icons)
+      out_v="$("${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --icons --text="${msg_v}" --read-dir="${1:-/usr/share/applications}")"
+      rc_v=$?
+      ;;
+
+    print)
+      out_v="$("${GUITOOL_CMD_a[@]}" --print --title="${msg_v:-${GUITOOL_TITLE}}" --type="${2:-TEXT}" --filename="${1}")"
+      rc_v=$?
+      ;;
+
+    html)
+      if [[ "${GUITOOL_YAD_GTK}" == "2" ]]; then
+        el_error "guitool: html is not available in the GTK2 build of yad"
+        return 1
+      fi
+      "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --html --uri="${1}" --browser
+      rc_v=$?
+      ;;
+
+    *)
+      el_error "guitool: unknown mode '${mode_v}'"
+      return 1
+      ;;
+  esac
+
+  [[ -n "${tmp_f}" ]] && rm -f "${tmp_f}"
+  [[ ${rc_v} -eq 0 ]] || return 1
+  [[ -n "${out_v}" ]] && printf '%s\n' "${out_v}"
+
+  return 0
+}
+
+#===  FUNCTION  ================================================================
+#          NAME:  guitool
+#   DESCRIPTION:  Main entry: show a dialog with the tool in the variable "guitool" (default yad)
+#    PARAMETERS:  $1 = mode, $2 = message, rest = mode arguments (see the top of this file)
+#       RETURNS:  0 yes/accepted, 1 no/cancelled/error. Results on stdout
+#       EXAMPLE:  guitool yesnoquestion "Continue?" && echo yes
+#===============================================================================
+guitool(){
+  local mode_v="${1}" msg_v="${2}" kind_v="" left_v="" right_v="" support_v="yad zenity dialog"
+  local rc_v=0 positive_v="any" was_working_v=0 norestore_v=0
+
+  shift $(( $# < 2 ? $# : 2 ))
+
+  case "${mode_v}" in
+    "")             el_error "guitool: usage: guitool MODE \"message\" [args]"; return 1 ;;
+    working_start)  guitool_working start "${msg_v}"; return $? ;;
+    working_stop)   guitool_working stop; return 0 ;;
+    info)           kind_v="info";    right_v="$(TEXTDOMAIN="elive-tools" eval_gettext "OK")" ;;
+    error)          kind_v="error";   right_v="$(TEXTDOMAIN="elive-tools" eval_gettext "OK")" ;;
+    warning)        kind_v="warning"; right_v="$(TEXTDOMAIN="elive-tools" eval_gettext "OK")" ;;
+    question|yesnoquestion)
+      kind_v="question"; positive_v="right"
+      left_v="$(TEXTDOMAIN="elive-tools" eval_gettext "No")"
+      right_v="$(TEXTDOMAIN="elive-tools" eval_gettext "Yes")"
+      ;;
+    rebootwanted)
+      kind_v="question"; positive_v="right"
+      left_v="$(TEXTDOMAIN="elive-tools" eval_gettext "Just continue")"
+      right_v="$(TEXTDOMAIN="elive-tools" eval_gettext "Reboot")"
+      ;;
+    yesnoquestioninv)
+      kind_v="question"; positive_v="left"
+      left_v="$(TEXTDOMAIN="elive-tools" eval_gettext "Yes, do that")"
+      right_v="$(TEXTDOMAIN="elive-tools" eval_gettext "No")"
+      ;;
+    yesnoquestioninvbutcontinue)
+      kind_v="question"; positive_v="left"
+      left_v="$(TEXTDOMAIN="elive-tools" eval_gettext "Yes, do that")"
+      right_v="$(TEXTDOMAIN="elive-tools" eval_gettext "No, continue")"
+      ;;
+    entry|password|file|dir|save|calendar|scale|text|textfile|textedit|progress|log|countdown) ;;
+    color|files)                support_v="yad zenity" ;;
+    font|dnd|icons|print|html)  support_v="yad" ;;
+    *) el_error "guitool: unknown mode '${mode_v}'"; return 1 ;;
+  esac
+
+  guitool_prepare "${mode_v}" "${support_v}" || return 1
+
+  guitool_working status && was_working_v=1
+  [[ ${was_working_v} -eq 1 ]] && guitool_working stop
+
+  if [[ -n "${kind_v}" ]]; then
+    guitool_message "${kind_v}" "${msg_v}" "${left_v}" "${right_v}"
+    rc_v=$?
+    # message returns 0 right / 1 left / 2 closed; zenity cannot tell Esc from the left button
+    case "${positive_v}" in
+      right) [[ ${rc_v} -eq 0 ]] && rc_v=0 || rc_v=1 ;;
+      left)  [[ ${rc_v} -eq 1 ]] && rc_v=0 || rc_v=1 ;;
+      *)     rc_v=0 ;;
+    esac
+    [[ "${mode_v}" == "rebootwanted" && ${rc_v} -eq 0 ]] && norestore_v=1
+  else
+    guitool_dialog "${mode_v}" "${msg_v}" "${@}"
+    rc_v=$?
+    [[ "${mode_v}" == "progress" ]] && norestore_v=1
+  fi
+
+  if [[ ${was_working_v} -eq 1 && "${GUITOOL_WORKINGSTART_WANTED}" == "1" && ${norestore_v} -eq 0 ]]; then
+    guitool_working start "${GUITOOL_WORKING_MSG}"
+  fi
+
+  return "${rc_v}"
 }
 
 #===  FUNCTION  ================================================================
 #          NAME:  guitool_test_run
-#   DESCRIPTION:  Runs a command, captures its stdout and return code and appends
-#                 them to GUITOOL_TEST_REPORT (declared local by guitool_testgui)
-#    PARAMETERS:  $1 = test name, $2... = command with arguments
+#   DESCRIPTION:  Run one demo and show its result with el_info right away (before the next dialog)
+#    PARAMETERS:  $1 = test name, $2 = command string (evaluated)
+#       RETURNS:  0
+#       EXAMPLE:  guitool_test_run "info" 'guitool info "Hello"'
 #===============================================================================
 guitool_test_run(){
-    local name_v="${1}"
-    local out_v rc_v
-    shift
+  local name_v="${1}" cmd_v="${2}" out_v="" err_v="" msg_v rc_v=0
 
-    el_info "guitool_testgui: running '${name_v}'..."
-    out_v="$( "$@" )"
-    rc_v=$?
-    GUITOOL_TEST_REPORT+="${name_v}: rc=${rc_v} out=[${out_v//$'\n'/;}]"$'\n'
+  [[ -n "${GUITOOL_TEST_FILTER}" && "${name_v}" != *"${GUITOOL_TEST_FILTER}"* ]] && return 0
+  GUITOOL_TEST_COUNT=$(( GUITOOL_TEST_COUNT + 1 ))
+
+  out_v="$(eval "${cmd_v}" 2>"${GUITOOL_TEST_ERR}")"
+  rc_v=$?
+  err_v="$(head -n 3 "${GUITOOL_TEST_ERR}" 2>/dev/null)"
+
+  msg_v="${rc_v}"                                                   # 1st: the returned value, always
+  [[ -n "${out_v}" ]] && msg_v="${msg_v}  ${out_v}"                 # 2nd: message/output, if any
+  msg_v="${msg_v}"$'\n\n'"#${GUITOOL_TEST_COUNT} ${name_v} | tool: ${guitool} | ${cmd_v:0:80}"
+  [[ -n "${err_v}" ]] && msg_v="${msg_v}"$'\n'"stderr: ${err_v}"    # 3rd: other details
+  el_info "${msg_v}"
+
+  return 0
 }
 
 #===  FUNCTION  ================================================================
 #          NAME:  guitool_testgui
-#   DESCRIPTION:  Runs every available interface with the selected tool and shows
-#                 the results with el_info. Missing zenity features show the
-#                 fallback warning / error, which is also part of the test
-#    PARAMETERS:  $1 = tool to test (yad|zenity), default: current $guitool
+#   DESCRIPTION:  Run every demo with the chosen tool; each result is shown with el_info after its dialog
+#    PARAMETERS:  $1 = yad|zenity|dialog (default: $guitool or yad), $2 = only tests whose name contains this
 #       RETURNS:  0
-#       EXAMPLE:  guitool_testgui zenity
+#       EXAMPLE:  guitool_testgui zenity ; guitool_testgui yad list
 #===============================================================================
 guitool_testgui(){
-    local tool_v="${1:-${guitool}}"
-    local guitool="${tool_v}"
-    local GUITOOL_TEST_REPORT=""
-    local type_v
+  local guitool="${1:-${guitool:-yad}}" type_v sizes_v="" sample_v=$'Line one\nLine two\nLine three'
 
-    guitool_prepare "testgui" || return 1
-    guitool_size_get msg
-    GUITOOL_TEST_REPORT+="tool=${GUITOOL_BACKEND} yad_gtk=${GUITOOL_YAD_GTK:--} resolution=${GUITOOL_RESOLUTION}"$'\n'
-    for type_v in msg form list file text notebook; do
-        GUITOOL_TEST_REPORT+="size_${type_v}=$( guitool_size_get "${type_v}" print ) "
-    done
-    GUITOOL_TEST_REPORT+=$'\n'
+  GUITOOL_TEST_FILTER="${2}"
+  GUITOOL_TEST_COUNT=0
+  GUITOOL_TEST_ERR="$(mktemp)" || return 1
 
-    # message dialogs
-    guitool_test_run "info"        guitool info "Test: <b>info</b> dialog"
-    guitool_test_run "warning"     guitool warning "Test: warning dialog"
-    guitool_test_run "error"       guitool error "Test: error dialog"
-    guitool_test_run "question"    guitool question "Test: question (right button is the default)"
-    guitool_test_run "yesnoquestion" guitool yesnoquestion "Test: yes/no question"
-    guitool_test_run "yesnoquestioninv" guitool yesnoquestioninv "Test: inverted question (default is No)"
-    guitool_test_run "yesnoquestioninvbutcontinue" guitool yesnoquestioninvbutcontinue "Test: inverted, continue"
-    guitool_test_run "rebootwanted" guitool rebootwanted "Test: reboot wanted? (it will not reboot)"
+  guitool_prepare testgui || { rm -f "${GUITOOL_TEST_ERR}"; return 1; }
+  guitool_size_get msg
+  for type_v in msg form list file text notebook calendar; do
+    sizes_v="${sizes_v} ${type_v}=$(guitool_size_get "${type_v}" print)"
+  done
+  el_info "tool: ${guitool} (backend ${GUITOOL_BACKEND}, yad GTK${GUITOOL_YAD_GTK:-?}) | screen ${GUITOOL_RESOLUTION}"$'\n'"sizes:${sizes_v}"
 
-    # input dialogs
-    guitool_test_run "entry"       guitool entry "Type something:" "default text"
-    guitool_test_run "password"    guitool password "Type a password:"
-    guitool_test_run "file"        guitool file "Select a file" "${HOME}/" "Text | *.txt *.md" "All | *"
-    guitool_test_run "files"       guitool files "Select several files" "${HOME}/"
-    guitool_test_run "dir"         guitool dir "Select a directory" "${HOME}/"
-    guitool_test_run "save"        guitool save "Save as..." "${HOME}/guitool-test.txt"
-    guitool_test_run "color"       guitool color "" "#3366cc"
-    guitool_test_run "font"        guitool font "" "Sans 12"
-    guitool_test_run "calendar"    guitool calendar "Pick a date" "2025-01-31"
-    guitool_test_run "scale"       guitool scale "Pick a value" 0 100 25 5
+  # messages
+  guitool_test_run "message info"        'guitool info "This is an <b>info</b> message"'
+  guitool_test_run "message error"       'guitool error "This is an error message"'
+  guitool_test_run "message warning"     'guitool warning "This is a warning message"'
+  guitool_test_run "message question"    'guitool question "Do you want to continue?"'
+  guitool_test_run "message yesno"       'guitool yesnoquestion "Yes or no?"'
+  guitool_test_run "message yesno inv"   'guitool yesnoquestioninv "Do the dangerous thing? (default is No)"'
+  guitool_test_run "message inv continue" 'guitool yesnoquestioninvbutcontinue "Do the other thing?"'
+  guitool_test_run "message rebootwanted" 'guitool rebootwanted "A reboot is needed"'
 
-    # information dialogs
-    guitool_test_run "text"        guitool text "Text viewer" $'Line one\nLine two\nLine three'
-    guitool_test_run "textfile"    guitool textfile "File viewer" /etc/os-release
-    guitool_test_run "progress"    guitool progress "Testing progress..." < <(
-        for type_v in 10 40 70 100; do echo "#Step ${type_v}%"; echo "${type_v}"; sleep 0.5; done )
-    guitool working_start "Testing the working dialog (3s)..."
-    sleep 3
-    guitool working_stop
-    GUITOOL_TEST_REPORT+="working_start/stop: done"$'\n'
+  # simple inputs
+  guitool_test_run "entry"      'guitool entry "Your name?" "Elive"'
+  guitool_test_run "password"   'guitool password "Secret word?"'
+  guitool_test_run "calendar"   'guitool calendar "Pick a date" 2024-02-29'
+  guitool_test_run "scale"      'guitool scale "Volume" 0 100 30 5'
+  guitool_test_run "color"      'guitool color "" "#3465a4"'
+  guitool_test_run "font"       'guitool font "" "Sans 12"'
 
-    # lists and forms
-    guitool_test_run "list_single"    guitool_list --text "Pick one" --columns "Name|Kind" -- Apple fruit Carrot vegetable
-    guitool_test_run "list_multiple"  guitool_list --text "Pick several" --mode multiple --columns "Name" -- Apple Pear Plum
-    guitool_test_run "list_checklist" guitool_list --text "Check" --mode checklist --columns "Use|Name" -- TRUE Apple FALSE Pear
-    guitool_test_run "list_radiolist" guitool_list --text "Choose" --mode radiolist --columns "Use|Name" -- TRUE Apple FALSE Pear
-    guitool_test_run "form_simple" guitool_form "Simple form (zenity compatible)" \
-        "entry|User|bob" "password|Password" "combo|Level|^low!mid!high" "date|Birthday" "text|Notes"
-    guitool_test_run "form_full"   guitool_form "Full form (yad only)" \
-        "entry|Name|Elive" "number|Amount|5" "check|Enabled|TRUE" "file|File" "dir|Folder" "color|Color|#ff8800" "scale|Volume|30"
-    guitool_test_run "notebook"    guitool_notebook "General" "entry|Name|Elive" "check|Enabled|TRUE" -- "More" "combo|Pick|^one!two!three"
-    guitool_test_run "paned"       guitool_paned "Left" "entry|A|one" -- "Right" "entry|B|two"
-    guitool_test_run "multiprogress" guitool_multiprogress "Several bars" "First" "Second" < <(
-        for type_v in 20 60 100; do echo "1:${type_v}"; echo "2:$(( type_v / 2 ))"; sleep 0.5; done )
+  # files
+  guitool_test_run "file"       'guitool file "Pick a file" "${HOME}/" "Text | *.txt" "All | *"'
+  guitool_test_run "files"      'guitool files "Pick files" "${HOME}/"'
+  guitool_test_run "dir"        'guitool dir "Pick a folder" "${HOME}/"'
+  guitool_test_run "save"       'guitool save "Save as" "${HOME}/test.txt"'
 
-    # special dialogs
-    guitool_test_run "notification" guitool_notification "Test notification (5s)" "dialog-information" "" 5
-    guitool_test_run "dnd"         guitool dnd "Drop a file here (or cancel)"
-    guitool_test_run "icons"       guitool icons "Applications" /usr/share/applications
-    guitool_test_run "print"       guitool print "Print test" /etc/os-release TEXT
-    guitool_test_run "html"        guitool html "" "https://www.elivelinux.org"
+  # text
+  guitool_test_run "text"       'guitool text "Text view" "${sample_v}"'
+  guitool_test_run "textfile"   'guitool textfile "File view" /etc/os-release'
+  guitool_test_run "textedit"   'guitool textedit "Edit this text" "${sample_v}"'
+  guitool_test_run "log"        '(for i in 1 2 3 4 5; do echo "log line ${i}"; sleep 0.5; done) | guitool log "Log demo"'
 
-    el_info "guitool_testgui results:"$'\n'"${GUITOOL_TEST_REPORT}"
-    return 0
+  # progress
+  guitool_test_run "progress"          'for i in 10 40 70 100; do echo "#Step ${i}"; echo "${i}"; sleep 1; done | guitool progress "Progress demo"'
+  guitool_test_run "progress pulsate"  '(for i in 1 2 3 4; do echo "#tick ${i}"; sleep 1; done) | guitool progress "Pulsating demo" pulsate'
+  guitool_test_run "countdown"         'guitool countdown "Continuing automatically" 5'
+  guitool_test_run "working"           'guitool working_start "Working demo, pulsating..."; sleep 5; guitool working_stop'
+  guitool_test_run "multiprogress"     '(for i in 25 50 75 100; do echo "1:${i}"; echo "2:$((100-i))"; sleep 1; done) | guitool_multiprogress "Multi progress" "Bar one" "Bar two"'
+
+  # lists
+  guitool_test_run "list single"     'guitool_list --text "Pick one" --mode single --columns "Name" -- Apple Banana Cherry'
+  guitool_test_run "list multiple"   'guitool_list --text "Pick several" --mode multiple --columns "Name" -- Apple Banana Cherry'
+  guitool_test_run "list checklist"  'guitool_list --text "Check some" --mode checklist --columns "Pick|Name" -- TRUE Apple FALSE Banana TRUE Cherry'
+  guitool_test_run "list radiolist"  'guitool_list --text "Choose one" --mode radiolist --columns "Pick|Name" -- FALSE Apple TRUE Banana FALSE Cherry'
+  guitool_test_run "list columns"    'guitool_list --text "Two columns" --columns "Name|Color" --print-column all -- Apple red Banana yellow'
+
+  # forms
+  guitool_test_run "form basic"   'guitool_form "Login" "entry|User|elive" "password|Password|"'
+  guitool_test_run "form common"  'guitool_form "Profile" "entry|Name|" "combo|Level|^low!mid!high" "date|Birthday|" "text|Notes|"'
+  guitool_test_run "form full"    'guitool_form "All field types" "entry|Name|Elive" "password|Pass|" "readonly|Read only|fixed" "number|Number|5!0..100!1" "check|Enabled|TRUE" "combo|Combo|^one!two!three" "comboedit|Combo edit|a!b!c" "date|Date|" "file|File|" "dir|Folder|" "color|Color|#ff0000" "font|Font|Sans 12" "scale|Scale|30" "text|Text|hello" "label|Just a label|"'
+  guitool_test_run "notebook"     'guitool_notebook "Basic" "entry|Name|Elive" "check|Enabled|TRUE" -- "More" "combo|Level|^low!mid!high" "number|Count|3!0..10!1"'
+  guitool_test_run "paned"        'guitool_paned "Left" "entry|A|one" -- "Right" "entry|B|two"'
+
+  # desktop integration and yad-only extras
+  guitool_test_run "notification" 'guitool_notification "Test tooltip" "" "" 4'
+  guitool_test_run "dnd"          'guitool dnd "Drop something here"'
+  guitool_test_run "icons"        'guitool icons "Launchers" /usr/share/applications'
+  guitool_test_run "print"        'guitool print "Print test" /etc/os-release TEXT'
+  guitool_test_run "html"         'guitool html "" "https://www.elivecd.org"'
+
+  rm -f "${GUITOOL_TEST_ERR}"
+  el_info "guitool_testgui finished: ${GUITOOL_TEST_COUNT} tests with ${guitool}"
+
+  return 0
 }

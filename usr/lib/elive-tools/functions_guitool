@@ -13,15 +13,17 @@
 #      shown inside an expander in yad and appended to the text otherwise)
 #   working_start | working_stop
 #   entry "msg" [default] [items...]   password "msg"
+#   confirm "msg" [word]   (repeated until the word is typed; default "YES")
 #   number "msg" [min max default step prec]
 #   file|files|dir|save "title" [start_path] ["Name | *.ext" ...]
 #   color "" [initial]           font "" [initial]          (yad only)
 #   calendar "msg" [YYYY-MM-DD]  scale "msg" [min max value step]
+#   time "msg" [HH:MM:SS]
 #   text "title" "content"       textfile "title" /path     textedit "title" [initial]
 #   progress "msg" [pulsate] [nocancel] [autokill]   log "title"  (both read stdin)
 #   countdown "msg" [seconds]   splash "msg" [seconds]  (yad: borderless window)
 #   dnd "msg" | icons "msg" [dir] | print "title" file [TYPE] | html "" uri  (elsurf)
-# Other functions: guitool_list, guitool_form, guitool_notebook, guitool_paned,
+# Other functions: guitool_list, guitool_form, guitool_wizard, guitool_notebook, guitool_paned,
 #   guitool_multiprogress, guitool_notification, guitool_notify, guitool_html,
 #   guitool_testgui, guitool_widgets
 # Widget reference: guitool list-widgets [filter]
@@ -31,6 +33,8 @@
 #   GUITOOL_WIDTH GUITOOL_HEIGHT GUITOOL_CENTER GUITOOL_EXTRA_OPTS
 #   GUITOOL_POSX GUITOOL_POSY GUITOOL_TIMEOUT_INDICATOR GUITOOL_SHOW_URI
 #   GUITOOL_LAYER GUITOOL_KILL_PARENT GUITOOL_PRINT_PID GUITOOL_ALWAYS_PRINT_RESULT
+#   GUITOOL_COLOR_MODE GUITOOL_COLOR_ALPHA GUITOOL_COLOR_PALETTE GUITOOL_CALENDAR_WEEKS
+#   GUITOOL_CALENDAR_DETAILS GUITOOL_FILE_PREVIEW GUITOOL_FILE_QUOTED
 #===============================================================================
 
 GUITOOL_TITLE="${GUITOOL_TITLE:-Elive}"
@@ -137,6 +141,7 @@ LIST
     --row-action CMD     command run on add/edit/del (it gets the row data)
     --dclick-action CMD  command run on double click
     --expanded           (tree) expand every branch at startup
+    --search-column N    quick search column: typing filters the rows (yad, 0 = off)
   If no cells are given and stdin is a pipe, the rows are read from stdin
   (one cell per line), like the old "printf ... | zenity --list" calls;
   with --listen the rows are streamed live into the dialog instead.
@@ -158,6 +163,14 @@ NOTEBOOK / PANED (yad only)
   guitool_notebook [--text T] "Tab1" spec... -- "Tab2" spec... -- ...
   guitool_paned  [--text T] "Left" spec...  -- "Right" spec...
   One output line per tab/pane, values joined by "|". Every spec is a form field.
+
+WIZARD (yad and dialog)
+  guitool_wizard "Title" "Step" spec... -- "Step" spec... -- ...
+  Multi-step form wizard with Cancel / Back / Next buttons (the last step
+  shows "Finish"); the values of every field are kept when going back.
+  Every spec is a form field "type|Label|default" (see FORM). Output: one
+  line per step with its values joined by "|" (0 accepted, 1 cancelled;
+  zenity falls back to dialog).
 
 MULTIPROGRESS (yad only)
   guitool_multiprogress "msg" "Bar1" "Bar2" ...      stdin: "N:percent" or "N:#label"
@@ -181,6 +194,13 @@ OPTIONS (GUITOOL_* variables, set them inline for one call or export them)
  GUITOOL_KILL_PARENT            yad: 1 or a signal; the parent gets it when the dialog closes
  GUITOOL_PRINT_PID              yad: file to store the dialog pid (1 = print to stderr)
  GUITOOL_ALWAYS_PRINT_RESULT    yad: 1 = print the result for any exit code
+ GUITOOL_COLOR_MODE             yad color output: hex (default) or rgb
+ GUITOOL_COLOR_ALPHA            yad: 1 = add the opacity (alpha) to the color
+ GUITOOL_COLOR_PALETTE          yad: file with predefined colors for the palette
+ GUITOOL_CALENDAR_WEEKS         yad: 1 = show the week numbers in the calendar
+ GUITOOL_CALENDAR_DETAILS       yad: file with the details of the calendar days
+ GUITOOL_FILE_PREVIEW           yad: 1 = large previews in the file dialogs
+ GUITOOL_FILE_QUOTED            yad: 1 = shell-quoted output in the file dialogs
 
 SIZE AND POSITION (set them inline for a single call, or export them for all)
  GUITOOL_WIDTH=800 GUITOOL_HEIGHT=400 guitool text "Title" "content"
@@ -685,7 +705,7 @@ guitool_list(){
   local text_v="" mode_v="single" columns_v="" pcol_v="" ncols_v=0 check_v=0 noitems_v=0
   local limit_v="" tail_v=0 listen_v=0 editable_v=0 rowact_v="" dclick_v="" expanded_v=0
   local rest_v name_v tag_v item_v status_v cell_v n_v rc_v=0 out_v=""
-  local col_a=() opt_a=() row_a=() colplain_a=() data_a=() c_v
+  local col_a=() opt_a=() row_a=() colplain_a=() data_a=() c_v sc_v=""
   local idspec_v id_v parent_v depth_v support_v="yad zenity dialog"
   local -A depth_map=()
 
@@ -702,6 +722,7 @@ guitool_list(){
       --expanded)     expanded_v=1; shift ;;
       --row-action)   rowact_v="${2}"; shift 2 ;;
       --dclick-action) dclick_v="${2}"; shift 2 ;;
+      --search-column) sc_v="${2}"; shift 2 ;;
       --)             shift; break ;;
       *)              break ;;
     esac
@@ -749,6 +770,7 @@ guitool_list(){
       [[ "${pcol_v}" == "all" ]] && pcol_v=0
       [[ -n "${limit_v}" && "${limit_v}" != *[!0-9]* ]] && opt_a+=( --limit="${limit_v}" )
       [[ ${tail_v} -eq 1 ]] && opt_a+=( --tail )
+      [[ -n "${sc_v}" && "${sc_v}" != *[!0-9]* ]] && opt_a+=( --search-column="${sc_v}" )
       [[ ${editable_v} -eq 1 ]] && opt_a+=( --editable )
       [[ -n "${rowact_v}" ]] && opt_a+=( --row-action="${rowact_v}" )
       [[ -n "${dclick_v}" ]] && opt_a+=( --dclick-action="${dclick_v}" )
@@ -1056,6 +1078,130 @@ guitool_paned(){
 }
 
 #===  FUNCTION  ================================================================
+#          NAME:  guitool_wizard
+#   DESCRIPTION:  Multi-step form wizard with Cancel / Back / Next buttons;
+#                 the values entered in the fields are kept when going back
+#    PARAMETERS:  "Title" "Step" spec... -- "Step" spec... -- ...
+#                 every spec is a form field "type|Label|default" (guitool_form)
+#       RETURNS:  0 accepted (one line per step, values joined by "|"), 1 cancelled
+#       EXAMPLE:  guitool_wizard "Setup" "User" "entry|Name|" -- "Look" "check|Dark|FALSE"
+#===============================================================================
+guitool_wizard(){
+  local title_v="${1}" arg_v step_v spec_v type_v label_v rest_v def_v
+  local rc_v nsteps_v=0 s_v f_v i_v nf_v next_v out_v o_v line_v
+  local btn_a=() title_a=() start_a=() specs_a=() newspecs_a=()
+  local values_a=() vals_a=() out_a=()
+
+  shift $(( $# < 1 ? $# : 1 ))
+
+  # parse: "Step title" spec... -- "Step title" spec... -- ...
+  for arg_v in "${@}" "--" ; do
+    if [[ "${arg_v}" == "--" ]] ; then
+      [[ -z "${step_v}" ]] && continue
+      title_a+=( "${step_v}" )
+      start_a+=( ${#specs_a[@]} )
+      nsteps_v=$(( nsteps_v + 1 ))
+      step_v=""
+    elif [[ -z "${step_v}" ]] ; then
+      step_v="${arg_v}"
+    else
+      specs_a+=( "${arg_v}" )
+    fi
+  done
+  start_a+=( ${#specs_a[@]} )
+
+  if [[ ${nsteps_v} -eq 0 ]] ; then
+    el_error "guitool_wizard: no steps given"
+    return 1
+  fi
+
+  guitool_prepare wizard "yad dialog" || return 1
+  guitool_size_get form
+
+  s_v=0
+  while : ; do
+    # rebuild the fields of this step, prefilling them with the saved values
+    newspecs_a=()
+    for (( i_v = start_a[s_v]; i_v < start_a[s_v+1]; i_v++ )) ; do
+      spec_v="${specs_a[i_v]}"
+      type_v="${spec_v%%|*}"
+      rest_v="${spec_v#*|}"
+      label_v="${rest_v%%|*}"
+      def_v=""
+      [[ "${rest_v}" == *"|"* ]] && def_v="${rest_v#*|}"
+      [[ -n "${values_a[i_v]}" ]] && def_v="${values_a[i_v]}"
+      newspecs_a+=( "${type_v}|${label_v}|${def_v}" )
+    done
+    guitool_fields_build "${newspecs_a[@]}" || return 1
+    nf_v=$(( start_a[s_v+1] - start_a[s_v] ))
+
+    next_v="$(TEXTDOMAIN="elive-tools" eval_gettext "Next")"
+    (( s_v == nsteps_v - 1 )) && next_v="$(TEXTDOMAIN="elive-tools" eval_gettext "Finish")"
+    line_v="$( printf "$( TEXTDOMAIN="elive-tools" eval_gettext "%s (step %s/%s)" )" \
+              "${title_a[s_v]}" "$(( s_v + 1 ))" "${nsteps_v}" )"
+
+    case "${GUITOOL_BACKEND}" in
+      yad)
+        btn_a=( --button="$(TEXTDOMAIN="elive-tools" eval_gettext "Cancel"):1" )
+        (( s_v > 0 )) && btn_a=( --button="$(TEXTDOMAIN="elive-tools" eval_gettext "Back"):2" "${btn_a[@]}" )
+        btn_a+=( --button="${next_v}:0" )
+        out_v="$("${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --form --text="${line_v}" \
+                  --date-format=%Y-%m-%d "${btn_a[@]}" "${GUITOOL_FIELDS_a[@]}" "${GUITOOL_VALUES_a[@]}")"
+        rc_v=$?
+        out_v="${out_v%|}"
+        ;;
+      dialog)
+        out_v="$("${GUITOOL_CMD_a[@]}" --extra-button \
+                   --extra-label="$(TEXTDOMAIN="elive-tools" eval_gettext "Back")" \
+                   --mixedform "${line_v}" 0 0 "${nf_v}" "${GUITOOL_FIELDS_a[@]}")"
+        rc_v=$?
+        out_v="$(printf '%s\n' "${out_v}" | tr '\n' '|')"
+        out_v="${out_v%|}"
+        ;;
+      *)
+        el_error "guitool_wizard: backend '${GUITOOL_BACKEND}' is not supported"
+        return 1
+        ;;
+    esac
+
+    # not accepted: go back (2 in yad, 3 in dialog) or cancel the wizard
+    if [[ ${rc_v} -ne 0 ]] ; then
+      if [[ ${rc_v} -eq 2 || ${rc_v} -eq 3 ]] && [[ ${s_v} -gt 0 ]] ; then
+        s_v=$(( s_v - 1 ))
+        continue
+      fi
+      return 1
+    fi
+
+    # save the entered values (one per field) for the prefill and the result:
+    # both backends return them joined by "|" in one single line (the dialog
+    # output was converted above), so they must be split here
+    vals_a=()
+    while IFS= read -r line_v ; do
+      vals_a+=( "${line_v}" )
+    done <<< "$( printf '%s' "${out_v}" | tr '|' '\n' )"
+    for (( f_v = start_a[s_v]; f_v < start_a[s_v+1]; f_v++ )) ; do
+      values_a[f_v]="${vals_a[f_v - start_a[s_v]]}"
+    done
+
+    [[ ${s_v} -eq $(( nsteps_v - 1 )) ]] && break
+    s_v=$(( s_v + 1 ))
+  done
+
+  # result: one line per step with its values separated by "|"
+  for (( s_v = 0; s_v < nsteps_v; s_v++ )) ; do
+    out_a=()
+    for (( f_v = start_a[s_v]; f_v < start_a[s_v+1]; f_v++ )) ; do
+      out_a+=( "${values_a[f_v]}" )
+    done
+    o_v="$(printf '%s|' "${out_a[@]}")"
+    printf '%s\n' "${o_v%|}"
+  done
+
+  return 0
+}
+
+#===  FUNCTION  ================================================================
 #          NAME:  guitool_multiprogress
 #   DESCRIPTION:  Several progress bars (yad only); stdin lines "N:percent" or "N:#label"
 #    PARAMETERS:  $1 = message, then one label per bar
@@ -1269,6 +1415,7 @@ guitool_opts_apply(){
 guitool_dialog(){
   local mode_v="${1}" msg_v="${2}" size_v="msg" rc_v=0 out_v="" tmp_f="" file_v="" start_v=""
   local a1_v a2_v a3_v a4_v a5_v def_v y_v m_v d_v nums_v r_v g_v b_v i_v tick_v
+  local hh_v mm_v ss_v word_v
   local pulsate_v=0 nc_v=0 ak_v=0
   local opt_a=()
 
@@ -1320,6 +1467,21 @@ guitool_dialog(){
       fi
       ;;
 
+    confirm)
+      # $1 = word to type (default "YES"); the dialog is repeated until the
+      # word is typed exactly or the user cancels
+      word_v="${1:-YES}"
+      while : ; do
+        out_v="$( guitool entry "$( printf "$( TEXTDOMAIN="elive-tools" eval_gettext "%s\n\n%s" )" \
+                    "${msg_v}" \
+                    "$( printf "$( TEXTDOMAIN="elive-tools" eval_gettext "Type %s to confirm:" )" "${word_v}" )" )" )"
+        rc_v=$?
+        [[ ${rc_v} -ne 0 ]] && break
+        [[ "${out_v}" == "${word_v}" ]] && break
+        el_warning "$( printf "$( TEXTDOMAIN="elive-tools" eval_gettext "Confirmation word does not match '%s'" )" "${word_v}" )"
+      done
+      ;;
+
     number)
       # $1 = min, $2 = max, $3 = default value, $4 = step, $5 = decimals
       a1_v="${1:-0}"; a2_v="${2:-100}"; a3_v="${3:-${a1_v}}"; a4_v="${4:-1}"; a5_v="${5:-0}"
@@ -1358,6 +1520,10 @@ guitool_dialog(){
         [[ -n "${start_v}" ]] && opt_a+=( --filename="${start_v}" )
         [[ -n "${msg_v}" ]] && opt_a+=( --title="${msg_v}" )
         for a1_v in "${@}"; do opt_a+=( --file-filter="${a1_v}" ); done
+        if [[ "${GUITOOL_BACKEND}" == "yad" ]] ; then
+          [[ "${GUITOOL_FILE_PREVIEW}" == "1" ]] && opt_a+=( --large-preview )
+          [[ "${GUITOOL_FILE_QUOTED}" == "1" ]] && opt_a+=( --quoted-output )
+        fi
         out_v="$("${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" "${opt_a[@]}")"
         rc_v=$?
       fi
@@ -1365,7 +1531,9 @@ guitool_dialog(){
 
     color)
       if [[ "${GUITOOL_BACKEND}" == "yad" ]]; then
-        opt_a=( --color --mode=hex --picker )
+        opt_a=( --color --mode="${GUITOOL_COLOR_MODE:-hex}" --picker )
+        [[ "${GUITOOL_COLOR_ALPHA}" == "1" ]] && opt_a+=( --alpha )
+        [[ -n "${GUITOOL_COLOR_PALETTE}" ]] && opt_a+=( --palette="${GUITOOL_COLOR_PALETTE}" )
         [[ -n "${1}" ]] && opt_a+=( --init-color="${1}" )
       else
         opt_a=( --color-selection )
@@ -1394,7 +1562,28 @@ guitool_dialog(){
       if [[ "${GUITOOL_BACKEND}" == "dialog" ]]; then
         out_v="$("${GUITOOL_CMD_a[@]}" --date-format "%Y-%m-%d" --calendar "${msg_v}" 0 0 "${d_v}" "${m_v}" "${y_v}")"
       else
-        out_v="$("${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --calendar --text="${msg_v}" --day="${d_v}" --month="${m_v}" --year="${y_v}" --date-format=%Y-%m-%d)"
+        opt_a=()
+        [[ "${GUITOOL_CALENDAR_WEEKS}" == "1" ]] && opt_a+=( --show-weeks )
+        [[ -n "${GUITOOL_CALENDAR_DETAILS}" ]] && opt_a+=( --details="${GUITOOL_CALENDAR_DETAILS}" )
+        out_v="$("${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --calendar --text="${msg_v}" "${opt_a[@]}" --day="${d_v}" --month="${m_v}" --year="${y_v}" --date-format=%Y-%m-%d)"
+      fi
+      rc_v=$?
+      ;;
+
+    time)
+      # $1 = initial time HH:MM:SS
+      a1_v="${1:-$(date +%H:%M:%S)}"
+      hh_v="${a1_v%%:*}"; a2_v="${a1_v#*:}"
+      mm_v="${a2_v%%:*}"; ss_v="${a2_v#*:}"
+      if [[ "${GUITOOL_BACKEND}" == "dialog" ]]; then
+        out_v="$("${GUITOOL_CMD_a[@]}" --timebox "${msg_v}" 0 0 "${hh_v}" "${mm_v}" "${ss_v}")"
+      else
+        out_v="$("${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --form --text="${msg_v}" \
+                  --field="$(TEXTDOMAIN="elive-tools" eval_gettext "Hours"):NUM" "${hh_v}!0..23!1" \
+                  --field="$(TEXTDOMAIN="elive-tools" eval_gettext "Minutes"):NUM" "${mm_v}!0..59!1" \
+                  --field="$(TEXTDOMAIN="elive-tools" eval_gettext "Seconds"):NUM" "${ss_v}!0..59!1")"
+        IFS='|' read -r hh_v mm_v ss_v <<< "${out_v}"
+        out_v="$(printf '%02d:%02d:%02d' "$(( 10#${hh_v:-0} ))" "$(( 10#${mm_v:-0} ))" "$(( 10#${ss_v:-0} ))")"
       fi
       rc_v=$?
       ;;
@@ -1616,7 +1805,8 @@ guitool(){
       third_v="${3:-$(TEXTDOMAIN="elive-tools" eval_gettext "Cancel")}"
       shift $(( $# < 3 ? $# : 3 ))
       ;;
-    entry|password|number|file|dir|save|calendar|scale|text|textfile|textedit|progress|log|countdown|splash) ;;
+    entry|password|number|file|dir|save|calendar|scale|text|textfile|textedit|progress|log|countdown|splash|confirm) ;;
+    time)                       support_v="yad dialog" ;;
     color|files)                support_v="yad zenity" ;;
     font|dnd|icons|print|html)  support_v="yad" ;;
     *) el_error "guitool: unknown mode '${mode_v}'"; return 1 ;;
@@ -1738,10 +1928,14 @@ guitool_testgui(){
   guitool_test_run "number"     'guitool number "Swap size in GB?" 0 64 4 1 0'
   guitool_test_run "error details" 'guitool error "Short message for the user" "Full technical details:\ncommand failed with exit code 2\nsee /var/log/install.log line 42"'
   guitool_test_run "password"   'guitool password "Secret word?"'
+  guitool_test_run "confirm"    'guitool confirm "This action will ERASE all the data of the disk and cannot be undone." "ERASE"'
   guitool_test_run "calendar"   'guitool calendar "Pick a date" 2024-02-29'
+  guitool_test_run "calendar weeks" 'GUITOOL_CALENDAR_WEEKS=1 GUITOOL_CALENDAR_DETAILS=/dev/null guitool calendar "Pick a date (week numbers and details file enabled, yad)" 2024-02-29'
+  guitool_test_run "time"       'guitool time "Set the time" "12:34:56"'
   guitool_test_run "scale"      'guitool scale "Volume" 0 100 30 5'
   guitool_test_run "color"      'guitool color "" "#3465a4"'
   guitool_test_run "color picker" 'guitool color "Pick any pixel of the screen (yad picker button)" ""'
+  guitool_test_run "color rgb alpha" 'GUITOOL_COLOR_MODE=rgb GUITOOL_COLOR_ALPHA=1 guitool color "Pick a color (rgba() output with alpha, yad)" "#3465a4"'
   guitool_test_run "font"       'guitool font "" "Sans 12"'
   guitool_test_run "text links" 'GUITOOL_SHOW_URI=1 guitool text "Clickable links" "Elive website: https://www.elivecd.org"'
 
@@ -1750,6 +1944,7 @@ guitool_testgui(){
   guitool_test_run "files"      'guitool files "Pick files" "${HOME}/"'
   guitool_test_run "dir"        'guitool dir "Pick a folder" "${HOME}/"'
   guitool_test_run "save"       'guitool save "Save as" "${HOME}/test.txt"'
+  guitool_test_run "file preview" 'GUITOOL_FILE_PREVIEW=1 guitool file "Pick a file (large previews enabled, yad)" "${HOME}/" "Images | *.png" "All | *"'
 
   # text
   guitool_test_run "text"       'guitool text "Text view" "${sample_v}"'
@@ -1777,6 +1972,7 @@ guitool_testgui(){
   guitool_test_run "list live"       '(for i in 1 2 3 4 5; do echo "live row ${i}"; sleep 1; done) | guitool_list --text "Rows arrive live from stdin and autoscroll to the end" --tail --listen --columns "Item"'
   guitool_test_run "list editable"   'guitool_list --text "Editable list: try right click to add, edit or remove a row" --editable --columns "Host" -- host1.example.com host2.example.com'
   guitool_test_run "list icons"      'guitool_list --text "Rows with icons (yad)" --columns "Icon:IMG|Name" --print-column 2 -- "web-browser" "Firefox" "mail-client" "Thunderbird" "audio-x-generic" "Music player"'
+  guitool_test_run "list search"     'guitool_list --text "Long list: just start typing to search a row (yad)" --search-column 1 --columns "Name" -- Apple Banana Cherry Dragonfruit Elderberry Fig Grape Honeydew Kiwi Lemon Mango Nectarine Orange Papaya Quince'
 
   # forms
   guitool_test_run "form basic"   'guitool_form "Login" "entry|User|elive" "password|Password|"'
@@ -1785,6 +1981,7 @@ guitool_testgui(){
   guitool_test_run "form full"    'guitool_form "All field types" "entry|Name|Elive" "password|Pass|" "readonly|Read only|fixed" "number|Number|5!0..100!1" "check|Enabled|TRUE" "combo|Combo|^one!two!three" "comboedit|Combo edit|a!b!c" "date|Date|" "file|File|" "dir|Folder|" "color|Color|#ff0000" "font|Font|Sans 12" "scale|Scale|30" "text|Text|hello" "label|Just a label|"'
   guitool_test_run "notebook"     'guitool_notebook --text "Full notebook demo" "User" "entry|Name|Elive" "password|Password|" "combo|Level|^low!mid!high" -- "System" "number|Count|3!0..10!1" "check|Enabled|TRUE" "date|Birthday|" -- "Look" "color|Color|#3465a4" "font|Font|Sans 12" "scale|Size|30" "text|Notes|hello there"'
   guitool_test_run "paned"        'guitool_paned --text "Side by side" "Left" "entry|A|one" "check|Ok|TRUE" -- "Right" "combo|Pick|^one!two!three" "dir|Folder|"'
+  guitool_test_run "wizard"       'guitool_wizard "New user setup" "Account" "entry|User name|" "password|Password|" "password|Repeat password|" -- "Confirm" "entry|Real name|" "entry|Comment (try Back: the values are kept)|"'
 
   # desktop integration and yad-only extras
   guitool_test_run "notification" 'guitool_notification "Tray icon with a tooltip (this is NOT a popup bubble)" "" "" 6'
@@ -1835,9 +2032,11 @@ yesnoquestioninv~Y Z D~guitool yesnoquestioninv "msg"~0=yes 1=no (default = no)
 yesnoquestioninvbutcontinue~Y Z D~guitool yesnoquestioninvbutcontinue "msg"~0=yes 1=no,continue
 working_start / working_stop~Y Z D~guitool working_start ["msg"] ; guitool working_stop~background pulsating window
 entry~Y Z D~guitool entry "msg" [default] [items...]~text (yad/zenity: completion items)
+confirm~Y Z D~guitool confirm "msg" [word]~0 = word typed, 1 = cancelled (repeated until it matches)
 password~Y Z D~guitool password "msg"~text on stdout
 number~Y Z D~guitool number "msg" [min max def step prec]~number (zenity: scale, dialog: rangebox)
 calendar~Y Z D~guitool calendar "msg" [YYYY-MM-DD]~YYYY-MM-DD
+time~Y D~guitool time "msg" [HH:MM:SS]~HH:MM:SS
 scale~Y Z D~guitool scale "msg" [min max value step]~number
 color~Y Z~guitool color "" [initial]~#rrggbb
 font~Y~guitool font "" [initial]~font description
@@ -1857,13 +2056,14 @@ print~Y~guitool print "title" file [TEXT/IMAGE/RAW]~-
 html~-~guitool html "" "URL or HTML content"~elsurf window (0 closed 1 error)
 notification~Y Z~guitool_notification "tooltip" [icon] [cmd] [secs] [menu]~tray icon (click: cmd, right click: menu)
 notify~Y Z D~guitool_notify "title" [body] [icon] [secs] [urgency]~popup bubble (notify-send)
-list~Y Z D~guitool_list [--text T] [--mode single/multiple/checklist/radiolist/tree] [--columns "A|B"] [--print-column N|all] [--limit N|--tail|--listen|--editable] -- cells...~one value per line (rows can also be read from stdin)
+list~Y Z D~guitool_list [--text T] [--mode single/multiple/checklist/radiolist/tree] [--columns "A|B"] [--print-column N|all] [--limit N|--tail|--listen|--editable|--search-column N] -- cells...~one value per line (rows can also be read from stdin)
 list (tree)~Y D~guitool_list --mode tree --columns "Item" -- "id[:parent]" "cell" ...~selected id (dialog: treeview)
 list (types)~Y~guitool_list --columns "Icon:IMG|Tip:TIP|Bar:BAR" -- ...~yad column types: icons, tooltips, bars
 form~Y Z D~guitool_form [--changed-action CMD] "msg" "type|Label|default" ...~values joined by "|" (changed-action: yad)
 splash~Y Z D~guitool splash "msg" [seconds]~borderless splash window (yad; others: info box)
 notebook~Y~guitool_notebook [--text T] "Tab" spec... -- "Tab2" spec...~one line per tab
 paned~Y~guitool_paned [--text T] "Left" spec... -- "Right" spec...~one line per pane
+wizard~Y D~guitool_wizard "Title" "Step" spec... -- "Step2" spec...~one line per step (Back/Next/Finish/Cancel)
 multiprogress~Y~(cmd) | guitool_multiprogress "msg" "Bar1" "Bar2"~0 done 1 cancelled
 help~-~guitool help~full usage text
 list-widgets~-~guitool list-widgets [filter]~this table

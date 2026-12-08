@@ -5302,8 +5302,8 @@ fi
 [[ -z "$zenity" ]] && [[ -x "/usr/bin/zenity" ]] && zenity="/usr/bin/zenity --icon=/usr/share/icons/gnome/256x256/apps/logo-elive.png"
 [[ -z "$yad" ]] && [[ -x "/usr/bin/yad" ]] && yad="/usr/bin/yad --borders=15 --center"
 # set a default guitool compatible with the scripts
-# guitool="$zenity"  # zenity: deprecated in favor to yad
-guitool="$yad"  # default GUI tool
+guitool="$zenity"  # zenity: deprecating in favor to yad
+# guitool="$yad"  # default GUI tool
 
 # always know the debian version
 el_debian_version_get

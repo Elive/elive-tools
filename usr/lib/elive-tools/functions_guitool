@@ -1,0 +1,185 @@
+#!/bin/bash
+#
+#===  FUNCTION  ================================================================
+#          NAME:  guitool
+#   DESCRIPTION:  small tool for interact with the user graphically
+#    PARAMETERS:  $1 = mode, $2 = message, $3 = "%s" equivalent vars for $2
+#       RETURNS:  value, if needed
+#===============================================================================
+guitool(){
+    # pre {{{
+    local mode message
+    GUITOOL_PROGRESS_PID="${GUITOOL_PROGRESS_PID:-}"
+    GUITOOL_PROGRESS_FIFO="${GUITOOL_PROGRESS_FIFO:-}"
+    #el_debug "\targs '$*'"
+
+    mode="$1"
+    message="$2"
+
+    # XXX: we use zenity for now as a gui tool
+    guitool="zenity"
+
+    el_check_variables "mode|guitool"
+
+    #el_debug "\targs '$*'"
+
+    # }}}
+
+
+    case "$mode" in
+        info)
+            el_check_variables "message"
+            $guitool --title='Elive Installer' --info --text="$message" 2>/dev/null || true
+
+            $FUNCNAME "working_start"
+            ;;
+        error)
+            el_check_variables "message"
+            $guitool --title='Elive Installer' --error --text="$message" 2>/dev/null || true
+
+            $FUNCNAME "working_start"
+            ;;
+        warning)
+            el_check_variables "message"
+            $guitool --title='Elive Installer' --warning --text="$message" 2>/dev/null || true
+
+            $FUNCNAME "working_start"
+            ;;
+        working_start)
+            # already running? keep it running instead of creating a new one
+            if [[ -n "$GUITOOL_PROGRESS_PID" ]] && kill -0 "$GUITOOL_PROGRESS_PID" 2>/dev/null ; then
+                return 0
+            fi
+
+            # this works correctly this way
+            if [[ "$DISPLAY" == "localhost:10"* ]] ; then
+                # do not display when we are in a ssh -Y session
+                return 0
+            fi
+
+            # the fifo file is created here so the parent knows its path for
+            # the later cleanup
+            GUITOOL_PROGRESS_FIFO="$( mktemp -u "${TMPDIR:-/tmp}/guitool.XXXXXX" )"
+            mkfifo "$GUITOOL_PROGRESS_FIFO" || return 1
+
+            # everything is launched inside a command substitution (a
+            # non-interactive subshell), so the calling shell never prints
+            # job-control noise like "[1] 312764" and the terminal is not
+            # blocked ; the dialog's stdout is redirected to /dev/null so
+            # the substitution returns the pid immediately
+            GUITOOL_PROGRESS_PID="$(
+                if [[ -n "$message" ]] ; then
+                    message_doing_magic="$message"
+                else
+                    # random message generator
+                    message_doing_magic="$( eval_gettext "Elive is doing some magic..." )"
+                    case "$( shuf -i 1-6 -n 1 )" in
+                        1) message_doing_magic="$( eval_gettext "Elive is doing some magic..." )" ;;
+                        2) message_doing_magic="$( eval_gettext "Transferring bytes at the speed of light..." )" ;;
+                        3) message_doing_magic="$( eval_gettext "Arranging some atoms in the universe..." )" ;;
+                        4) message_doing_magic="$( eval_gettext "Mutating frogs with unicorns..." )" ;;
+                        5) message_doing_magic="Dancing 'Staying Elive' by the Bee Gees..." ;;
+                        6) message_doing_magic="$( eval_gettext "Brewing Grog..." )" ;;
+                    esac
+                fi
+
+                # hold the write end of the fifo open on fd 3 (it is
+                # inherited by zenity), so it never gets an EOF while we
+                # are working
+                exec 3<> "$GUITOOL_PROGRESS_FIFO"
+                $guitool --title='Elive Installer' --progress --text="$message_doing_magic" --no-cancel --pulsate --auto-close < "$GUITOOL_PROGRESS_FIFO" >/dev/null 2>/dev/null &
+                echo "$!"
+            )"
+            ;;
+        working_stop)
+            # kill the dialog: since it holds both ends of the fifo open
+            # (stdin + fd 3), killing it releases everything, then make sure
+            # the fifo file is really gone
+            if [[ -n "$GUITOOL_PROGRESS_PID" ]] && kill -0 "$GUITOOL_PROGRESS_PID" 2>/dev/null ; then
+                kill "$GUITOOL_PROGRESS_PID" 2>/dev/null || true
+            fi
+            rm -f "$GUITOOL_PROGRESS_FIFO" 2>/dev/null || true
+            GUITOOL_PROGRESS_PID=""
+            GUITOOL_PROGRESS_FIFO=""
+
+            ;;
+        question)
+            el_check_variables "message"
+
+            if $guitool --title='Elive Installer' --question --text="$message" 2>/dev/null ; then
+                $FUNCNAME "working_start"
+                return 0
+            else
+                $FUNCNAME "working_start"
+                return 1
+            fi
+
+            ;;
+        rebootwanted)
+            el_check_variables "message"
+            local message_no
+            message_no="$( printf "$( eval_gettext "Just continue" )" "" )"
+            local message_yes
+            message_yes="$( printf "$( eval_gettext "Reboot" )" "" )"
+
+            if $guitool --title='Elive Installer' --question --cancel-label="$message_no" --ok-label="$message_yes" --text="$message" 2>/dev/null ; then
+                $FUNCNAME "working_stop"
+                return 0
+            else
+                $FUNCNAME "working_start"
+                return 1
+            fi
+
+            ;;
+        yesnoquestion)
+            el_check_variables "message"
+            local message_no
+            message_no="$( printf "$( eval_gettext "No" )" "" )"
+            local message_yes
+            message_yes="$( printf "$( eval_gettext "Yes" )" "" )"
+
+            if $guitool --title='Elive Installer' --question --cancel-label="$message_no" --ok-label="$message_yes" --text="$message" 2>/dev/null ; then
+                $FUNCNAME "working_start"
+                return 0
+            else
+                $FUNCNAME "working_start"
+                return 1
+            fi
+
+            ;;
+        yesnoquestioninv)
+            el_check_variables "message"
+            local message_no
+            message_no="$( printf "$( eval_gettext "No" )" "" )"
+            local message_yes
+            message_yes="$( printf "$( eval_gettext "Yes, do that" )" "" )"
+
+            if ! $guitool --title='Elive Installer' --question --cancel-label="$message_yes" --ok-label="$message_no" --text="$message" 2>/dev/null ; then
+                $FUNCNAME "working_start"
+                return 0
+            else
+                $FUNCNAME "working_start"
+                return 1
+            fi
+
+            ;;
+        yesnoquestioninvbutcontinue)
+            el_check_variables "message"
+            local message_no
+            message_no="$( printf "$( eval_gettext "No, continue" )" "" )"
+            local message_yes
+            message_yes="$( printf "$( eval_gettext "Yes, do that" )" "" )"
+
+            if ! $guitool --title='Elive Installer' --question --cancel-label="$message_yes" --ok-label="$message_no" --text="$message" 2>/dev/null ; then
+                $FUNCNAME "working_start"
+                return 0
+            else
+                $FUNCNAME "working_start"
+                return 1
+            fi
+
+            ;;
+    esac
+}
+
+

@@ -1,5 +1,10 @@
-#!/bin/bash
-#
+#  TODO implementaiton:
+#  This is a sourceable functions file that MUST be compatible with Bash and Zsh, meant to consolidate all GUI interfaces to use it, independently if we want to use zenity, yad, or dialog
+#  If there's any error happening, it must use el_warning or el_error to show them
+
+# IMPORTANT: do not enable this variable here, doing it inside the messages to use allows to have translations without forcing TEXTDOMAIN to the entire application that is meant to source these functions to use them, otherwise translations will not work for the application itself
+##TEXTDOMAIN="elive-tools" # disabled on purpose for compatibility, do not enable
+
 #===  FUNCTION  ================================================================
 #          NAME:  guitool
 #   DESCRIPTION:  small tool for interact with the user graphically
@@ -16,8 +21,10 @@ guitool(){
     mode="$1"
     message="$2"
 
-    # XXX: we use zenity for now as a gui tool
-    guitool="zenity"
+    [[ -z "$zenity" ]] && [[ -x "/usr/bin/zenity" ]] && zenity="/usr/bin/zenity --icon=/usr/share/icons/gnome/256x256/apps/logo-elive.png"
+    [[ -z "$yad" ]] && [[ -x "/usr/bin/yad" ]] && yad="/usr/bin/yad --borders=15 --center"
+    # set the default gui tool to be "yad" if not defined externally
+    guitool="${guitool:$yad}"
 
     el_check_variables "mode|guitool"
 
@@ -31,19 +38,25 @@ guitool(){
             el_check_variables "message"
             $guitool --title='Elive Installer' --info --text="$message" 2>/dev/null || true
 
-            $FUNCNAME "working_start"
+            if (( GUITOOL_WORKINGSTART_WANTED )) ; then
+                $FUNCNAME "working_start"
+            fi
             ;;
         error)
             el_check_variables "message"
             $guitool --title='Elive Installer' --error --text="$message" 2>/dev/null || true
 
-            $FUNCNAME "working_start"
+            if (( GUITOOL_WORKINGSTART_WANTED )) ; then
+                $FUNCNAME "working_start"
+            fi
             ;;
         warning)
             el_check_variables "message"
             $guitool --title='Elive Installer' --warning --text="$message" 2>/dev/null || true
 
-            $FUNCNAME "working_start"
+            if (( GUITOOL_WORKINGSTART_WANTED )) ; then
+                $FUNCNAME "working_start"
+            fi
             ;;
         working_start)
             # already running? keep it running instead of creating a new one
@@ -53,13 +66,13 @@ guitool(){
 
             # this works correctly this way
             if [[ "$DISPLAY" == "localhost:10"* ]] ; then
-                # do not display when we are in a ssh -Y session
+                # do not display this visual helper when we are in a ssh -Y session
                 return 0
             fi
 
             # the fifo file is created here so the parent knows its path for
             # the later cleanup
-            GUITOOL_PROGRESS_FIFO="$( mktemp -u "${TMPDIR:-/tmp}/guitool.XXXXXX" )"
+            GUITOOL_PROGRESS_FIFO="$( mktemp -u "${TMPDIR:-/tmp}/.guitool.${USER}.XXXXXX" )"
             mkfifo "$GUITOOL_PROGRESS_FIFO" || return 1
 
             # everything is launched inside a command substitution (a
@@ -72,14 +85,14 @@ guitool(){
                     message_doing_magic="$message"
                 else
                     # random message generator
-                    message_doing_magic="$( eval_gettext "Elive is doing some magic..." )"
+                    message_doing_magic="$( TEXTDOMAIN="elive-tools" eval_gettext "Elive is doing some magic..." )"
                     case "$( shuf -i 1-6 -n 1 )" in
-                        1) message_doing_magic="$( eval_gettext "Elive is doing some magic..." )" ;;
-                        2) message_doing_magic="$( eval_gettext "Transferring bytes at the speed of light..." )" ;;
-                        3) message_doing_magic="$( eval_gettext "Arranging some atoms in the universe..." )" ;;
-                        4) message_doing_magic="$( eval_gettext "Mutating frogs with unicorns..." )" ;;
+                        1) message_doing_magic="$( TEXTDOMAIN="elive-tools" eval_gettext "Elive is doing some magic..." )" ;;
+                        2) message_doing_magic="$( TEXTDOMAIN="elive-tools" eval_gettext "Transferring bytes at the speed of light..." )" ;;
+                        3) message_doing_magic="$( TEXTDOMAIN="elive-tools" eval_gettext "Arranging some atoms in the universe..." )" ;;
+                        4) message_doing_magic="$( TEXTDOMAIN="elive-tools" eval_gettext "Mutating frogs with unicorns..." )" ;;
                         5) message_doing_magic="Dancing 'Staying Elive' by the Bee Gees..." ;;
-                        6) message_doing_magic="$( eval_gettext "Brewing Grog..." )" ;;
+                        6) message_doing_magic="$( TEXTDOMAIN="elive-tools" eval_gettext "Brewing Grog..." )" ;;
                     esac
                 fi
 
@@ -107,10 +120,14 @@ guitool(){
             el_check_variables "message"
 
             if $guitool --title='Elive Installer' --question --text="$message" 2>/dev/null ; then
-                $FUNCNAME "working_start"
+                if (( GUITOOL_WORKINGSTART_WANTED )) ; then
+                    $FUNCNAME "working_start"
+                fi
                 return 0
             else
-                $FUNCNAME "working_start"
+                if (( GUITOOL_WORKINGSTART_WANTED )) ; then
+                    $FUNCNAME "working_start"
+                fi
                 return 1
             fi
 
@@ -118,15 +135,17 @@ guitool(){
         rebootwanted)
             el_check_variables "message"
             local message_no
-            message_no="$( printf "$( eval_gettext "Just continue" )" "" )"
+            message_no="$( printf "$( TEXTDOMAIN="elive-tools" eval_gettext "Just continue" )" "" )"
             local message_yes
-            message_yes="$( printf "$( eval_gettext "Reboot" )" "" )"
+            message_yes="$( printf "$( TEXTDOMAIN="elive-tools" eval_gettext "Reboot" )" "" )"
 
             if $guitool --title='Elive Installer' --question --cancel-label="$message_no" --ok-label="$message_yes" --text="$message" 2>/dev/null ; then
                 $FUNCNAME "working_stop"
                 return 0
             else
-                $FUNCNAME "working_start"
+                if (( GUITOOL_WORKINGSTART_WANTED )) ; then
+                    $FUNCNAME "working_start"
+                fi
                 return 1
             fi
 
@@ -134,15 +153,19 @@ guitool(){
         yesnoquestion)
             el_check_variables "message"
             local message_no
-            message_no="$( printf "$( eval_gettext "No" )" "" )"
+            message_no="$( printf "$( TEXTDOMAIN="elive-tools" eval_gettext "No" )" "" )"
             local message_yes
-            message_yes="$( printf "$( eval_gettext "Yes" )" "" )"
+            message_yes="$( printf "$( TEXTDOMAIN="elive-tools" eval_gettext "Yes" )" "" )"
 
             if $guitool --title='Elive Installer' --question --cancel-label="$message_no" --ok-label="$message_yes" --text="$message" 2>/dev/null ; then
-                $FUNCNAME "working_start"
+                if (( GUITOOL_WORKINGSTART_WANTED )) ; then
+                    $FUNCNAME "working_start"
+                fi
                 return 0
             else
-                $FUNCNAME "working_start"
+                if (( GUITOOL_WORKINGSTART_WANTED )) ; then
+                    $FUNCNAME "working_start"
+                fi
                 return 1
             fi
 
@@ -150,15 +173,19 @@ guitool(){
         yesnoquestioninv)
             el_check_variables "message"
             local message_no
-            message_no="$( printf "$( eval_gettext "No" )" "" )"
+            message_no="$( printf "$( TEXTDOMAIN="elive-tools" eval_gettext "No" )" "" )"
             local message_yes
-            message_yes="$( printf "$( eval_gettext "Yes, do that" )" "" )"
+            message_yes="$( printf "$( TEXTDOMAIN="elive-tools" eval_gettext "Yes, do that" )" "" )"
 
             if ! $guitool --title='Elive Installer' --question --cancel-label="$message_yes" --ok-label="$message_no" --text="$message" 2>/dev/null ; then
-                $FUNCNAME "working_start"
+                if (( GUITOOL_WORKINGSTART_WANTED )) ; then
+                    $FUNCNAME "working_start"
+                fi
                 return 0
             else
-                $FUNCNAME "working_start"
+                if (( GUITOOL_WORKINGSTART_WANTED )) ; then
+                    $FUNCNAME "working_start"
+                fi
                 return 1
             fi
 
@@ -166,15 +193,19 @@ guitool(){
         yesnoquestioninvbutcontinue)
             el_check_variables "message"
             local message_no
-            message_no="$( printf "$( eval_gettext "No, continue" )" "" )"
+            message_no="$( printf "$( TEXTDOMAIN="elive-tools" eval_gettext "No, continue" )" "" )"
             local message_yes
-            message_yes="$( printf "$( eval_gettext "Yes, do that" )" "" )"
+            message_yes="$( printf "$( TEXTDOMAIN="elive-tools" eval_gettext "Yes, do that" )" "" )"
 
             if ! $guitool --title='Elive Installer' --question --cancel-label="$message_yes" --ok-label="$message_no" --text="$message" 2>/dev/null ; then
-                $FUNCNAME "working_start"
+                if (( GUITOOL_WORKINGSTART_WANTED )) ; then
+                    $FUNCNAME "working_start"
+                fi
                 return 0
             else
-                $FUNCNAME "working_start"
+                if (( GUITOOL_WORKINGSTART_WANTED )) ; then
+                    $FUNCNAME "working_start"
+                fi
                 return 1
             fi
 

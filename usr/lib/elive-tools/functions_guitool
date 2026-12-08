@@ -17,9 +17,10 @@
 #   text "title" "content"       textfile "title" /path     textedit "title" [initial]
 #   progress "msg" [pulsate] [nocancel] [autokill]   log "title"  (both read stdin)
 #   countdown "msg" [seconds]
-#   dnd "msg" | icons "msg" [dir] | print "title" file [TYPE] | html "" uri  (yad only)
+#   dnd "msg" | icons "msg" [dir] | print "title" file [TYPE] | html "" uri  (elsurf)
 # Other functions: guitool_list, guitool_form, guitool_notebook, guitool_paned,
-#   guitool_multiprogress, guitool_notification, guitool_testgui, guitool_widgets
+#   guitool_multiprogress, guitool_notification, guitool_notify, guitool_html,
+#   guitool_testgui, guitool_widgets
 # Widget reference: guitool list-widgets [filter]
 # Results go to stdout; return code 0 = accepted/yes, 1 = cancelled/no/error.
 # Tunables: GUITOOL_TITLE GUITOOL_ICON GUITOOL_FALLBACK_YAD GUITOOL_NO_MARKUP
@@ -65,6 +66,12 @@ if ! command -v el_check_variables >/dev/null 2>&1; then
     done
     return 0
   }
+fi
+if ! command -v el_dependencies_check >/dev/null 2>&1; then
+  el_dependencies_check(){ command -v "${1}" >/dev/null 2>&1; }
+fi
+if ! command -v el_dependencies_install >/dev/null 2>&1; then
+  el_dependencies_install(){ el_error "missing dependency: ${1}"; return 1; }
 fi
 
 #===  FUNCTION  ================================================================
@@ -937,7 +944,7 @@ guitool_multiprogress(){
 #       EXAMPLE:  guitool_notification "Update ready" "" "" 5
 #===============================================================================
 guitool_notification(){
-  local tip_v="${1}" icon_v="${2:-${GUITOOL_ICON}}" cmd_v="${3}" secs_v="${4}" pid_v
+  local tip_v="${1}" icon_v="${2:-${GUITOOL_ICON}}" cmd_v="${3}" secs_v="${4}" menu_v="${5}" pid_v
   local opt_a=()
 
   el_check_variables "tip_v" || return 1
@@ -945,14 +952,17 @@ guitool_notification(){
   [[ -r "${icon_v}" ]] || icon_v="dialog-information"
   guitool_prepare notification "yad zenity" || return 1
 
+  # yad menu syntax: "Name1!action1|Name2!action2|..." ("quit" closes the icon)
   case "${GUITOOL_BACKEND}" in
     yad)
       opt_a=( --notification --image="${icon_v}" --text="${tip_v}" )
       [[ -n "${cmd_v}" ]] && opt_a+=( --command="${cmd_v}" )
+      [[ -n "${menu_v}" ]] && opt_a+=( --menu="${menu_v}" )
       ;;
     *)
       opt_a=( --notification --text="${tip_v}" --window-icon="${icon_v}" )
       [[ -n "${cmd_v}" ]] && el_warning "guitool: the notification command is ignored by zenity"
+      [[ -n "${menu_v}" ]] && el_warning "guitool: the notification menu is ignored by zenity"
       ;;
   esac
 
@@ -972,6 +982,76 @@ guitool_notification(){
   fi
 
   return 0
+}
+
+#===  FUNCTION  ================================================================
+#          NAME:  guitool_notify
+#   DESCRIPTION:  Real popup notification bubble through libnotify
+#                 (notify-send). This is the popup that yad/zenity
+#                 notifications cannot show: their --notification dialog is
+#                 only a tray icon whose --text is a tooltip
+#    PARAMETERS:  $1 = title, $2 = body (optional), $3 = icon (optional),
+#                 $4 = seconds to show (optional, default 5),
+#                 $5 = urgency: low|normal|critical (optional, default normal)
+#       RETURNS:  0 ok, 1 error
+#       EXAMPLE:  guitool_notify "Update ready" "Reboot to apply it" "" 8
+#===============================================================================
+guitool_notify(){
+  local title_v="${1}" body_v="${2}" icon_v="${3}" secs_v="${4:-5}" urg_v="${5:-normal}"
+  local opt_a=() prev_to_v
+
+  el_check_variables "title_v" || return 1
+  [[ -r "${icon_v}" ]] || icon_v="dialog-information"
+
+  if command -v notify-send >/dev/null 2>&1 ; then
+    opt_a=( --icon="${icon_v}" --expire-time=$(( secs_v * 1000 )) \
+            --urgency="${urg_v}" --app-name="${GUITOOL_TITLE}" )
+    notify-send "${opt_a[@]}" "${title_v}" "${body_v}" 2>/dev/null
+    return $?
+  fi
+
+  # no libnotify available: fall back to a small self-closing info dialog
+  prev_to_v="${GUITOOL_TIMEOUT}"
+  GUITOOL_TIMEOUT="${secs_v}" guitool info "${title_v}${body_v:+\\n\\n${body_v}}" >/dev/null
+  GUITOOL_TIMEOUT="${prev_to_v}"
+
+  return 0
+}
+
+#===  FUNCTION  ================================================================
+#          NAME:  guitool_html
+#   DESCRIPTION:  Render an URL, file or HTML content with the elsurf browser
+#                 (a simple window without buttons). yad --html does not work
+#                 in the current builds and zenity has no HTML dialog, so
+#                 elsurf is always used
+#    PARAMETERS:  $1 = URL, file path, or raw HTML content (starts with "<")
+#       RETURNS:  0 ok, 1 error
+#       EXAMPLE:  guitool_html "https://www.elivecd.org"
+#===============================================================================
+guitool_html(){
+  local uri_v="${1}" tmp_f="" rc_v
+
+  [[ -z "${uri_v}" ]] && { el_error "guitool: html needs an URL or HTML content"; return 1; }
+
+  if ! command -v elsurf >/dev/null 2>&1 ; then
+    if ! el_dependencies_check "elsurf" ; then
+      el_dependencies_install "elsurf" || return 1
+    fi
+  fi
+  command -v elsurf >/dev/null 2>&1 || { el_error "guitool: elsurf is not available"; return 1; }
+
+  # raw HTML content instead of an URL: render it from a temporary file
+  if [[ "${uri_v}" == "<"* ]] ; then
+    tmp_f="$(mktemp --suffix=.html)" || return 1
+    printf '%s\n' "${uri_v}" >"${tmp_f}"
+    uri_v="${tmp_f}"
+  fi
+
+  elsurf "${uri_v}"
+  rc_v=$?
+  [[ -n "${tmp_f}" ]] && rm -f "${tmp_f}"
+
+  return $(( rc_v == 0 ? 0 : 1 ))
 }
 
 #===  FUNCTION  ================================================================
@@ -1197,15 +1277,6 @@ guitool_dialog(){
       rc_v=$?
       ;;
 
-    html)
-      if [[ "${GUITOOL_YAD_GTK}" == "2" ]]; then
-        el_error "guitool: html is not available in the GTK2 build of yad"
-        return 1
-      fi
-      "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --html --uri="${1}" --browser
-      rc_v=$?
-      ;;
-
     *)
       el_error "guitool: unknown mode '${mode_v}'"
       return 1
@@ -1279,6 +1350,12 @@ guitool(){
     font|dnd|icons|print|html)  support_v="yad" ;;
     *) el_error "guitool: unknown mode '${mode_v}'"; return 1 ;;
   esac
+
+  # html does not use yad/zenity/dialog: it is rendered by the elsurf browser
+  if [[ "${mode_v}" == "html" ]] ; then
+    guitool_html "$@"
+    return $?
+  fi
 
   guitool_prepare "${mode_v}" "${support_v}" || return 1
 
@@ -1412,6 +1489,9 @@ guitool_testgui(){
 
   # desktop integration and yad-only extras
   guitool_test_run "notification" 'guitool_notification "Test tooltip" "" "" 4'
+  guitool_test_run "notification menu" 'guitool_notification "Right click for the menu" "" "" 8 "Open the chat!hexchat|Quit!quit"'
+  guitool_test_run "notify popup"  'guitool_notify "Test popup" "This is a real notification bubble" "" 5'
+  guitool_test_run "notify urgent" 'guitool_notify "Important message" "Urgency critical popup" "" 6 critical'
   guitool_test_run "dnd"          'guitool dnd "Drop something here"'
   guitool_test_run "icons"        'guitool icons "Launchers" /usr/share/applications'
   guitool_test_run "print"        'guitool print "Print test" /etc/os-release TEXT'
@@ -1474,8 +1554,9 @@ countdown~Y Z D~guitool countdown "msg" [secs]~0=timeout 1=cancelled
 dnd~Y~guitool dnd "msg"~dropped data
 icons~Y~guitool icons "msg" [dir]~-
 print~Y~guitool print "title" file [TEXT/IMAGE/RAW]~-
-html~Y gtk3~guitool html "" URI~0 closed 1 error
-notification~Y Z~guitool_notification "tooltip" [icon] [cmd] [secs]~tray icon
+html~-~guitool html "" "URL or HTML content"~elsurf window (0 closed 1 error)
+notification~Y Z~guitool_notification "tooltip" [icon] [cmd] [secs] [menu]~tray icon (click: cmd, right click: menu)
+notify~Y Z D~guitool_notify "title" [body] [icon] [secs] [urgency]~popup bubble (notify-send)
 list~Y Z D~guitool_list [--text T] [--mode single/multiple/checklist/radiolist] [--columns "A|B"] [--print-column N|all] -- cells...~one value per line (rows can also be read from stdin)
 form~Y Z D~guitool_form "msg" "type|Label|default" ...~values joined by "|" on stdout
 notebook~Y~guitool_notebook [--text T] "Tab" spec... -- "Tab2" spec...~one line per tab

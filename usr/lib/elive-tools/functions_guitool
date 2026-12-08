@@ -5,6 +5,7 @@
 #
 # Source this file, then (optionally) choose the tool:  guitool="yad"  (default)
 #
+# guitool help                # full usage, written to be fed to AI agents too
 # guitool MODE "message" [args]
 #   info | error | warning | question | yesnoquestion | rebootwanted
 #   yesnoquestioninv | yesnoquestioninvbutcontinue
@@ -62,6 +63,109 @@ if ! command -v el_check_variables >/dev/null 2>&1; then
     return 0
   }
 fi
+
+#===  FUNCTION  ================================================================
+#          NAME:  guitool_help
+#   DESCRIPTION:  Prints the full usage of the wrapper (for humans and AI agents)
+#    PARAMETERS:  none
+#       RETURNS:  0
+#       EXAMPLE:  guitool help | less
+#===============================================================================
+guitool_help(){
+  cat <<'EOF'
+GUITOOL - one wrapper for yad, zenity and dialog (bash and zsh, sourceable)
+
+LOAD
+  source /usr/lib/elive-tools/functions_guitool
+  guitool=yad|zenity|dialog   tool used for every call (variable, default yad)
+  Only the "guitool" entry point and guitool_* functions are added to the
+  environment; every option is read from GUITOOL_* variables at call time.
+
+CALL
+  guitool MODE "message" [args...]
+  The result is printed to stdout: capture it with value="$(guitool entry ...)".
+  Return code: 0 = accepted/yes/ok, 1 = cancelled/no/error.
+  Messages accept Pango markup (<b>..</b>); the dialog backend strips it.
+  If the chosen tool lacks a feature, is missing, or has no usable X display
+  (yad/zenity) or terminal (dialog), guitool warns and falls back to another
+  tool. Set GUITOOL_FALLBACK_YAD=0 to get an error instead.
+  Tools legend: Y = yad, Z = zenity, D = dialog.
+
+MODES                                              TOOLS  OUTPUT / RETURN
+ info|error|warning "msg"                          YZD    - / 0
+ question|yesnoquestion "msg"                      YZD    buttons [No][Yes], Yes = right default: 0=yes 1=no
+ rebootwanted "msg"                                YZD    buttons [Just continue][Reboot]: 0 = reboot wanted
+ yesnoquestioninv "msg"                            YZD    buttons [Yes, do that][No], No = right default: 0=yes 1=no
+ yesnoquestioninvbutcontinue "msg"                 YZD    same, second button "No, continue"
+ working_start ["msg"] | working_stop              YZD    background pulsating window (dialog: static infobox)
+ entry "msg" [default]                             YZD    text
+ password "msg"                                    YZD    text
+ calendar "msg" [YYYY-MM-DD]                       YZD    YYYY-MM-DD
+ scale "msg" [min max value step]                  YZD    number
+ color "" [#rrggbb]                                YZ     #rrggbb
+ font "" ["Sans 12"]                               Y      font description
+ file|files|dir|save "title" [start] ["Name | *.ext" ...]
+                                                   YZD    path; files: one path per line (yad/zenity),
+                                                          filters: yad/zenity only
+ text "title" "content"                            YZD    read-only viewer
+ textfile "title" /path/file                       YZD    read-only viewer
+ textedit "title" ["initial text"]                 YZD    edited text
+ log "title"                                       YZD    live viewer fed by stdin
+ progress "msg" [pulsate]                          YZD    stdin: numbers 0-100 = percent, "#text" = label
+ countdown "msg" [secs=10]                         YZD    0 = time ran out, 1 = cancelled
+ dnd "msg" | icons "msg" [dir] | print "title" file [TYPE] | html "" URI
+                                                   Y only (html needs a GTK3 build of yad)
+ notification "tooltip" [icon] [cmd] [secs]        YZ     tray icon, returns immediately
+                                                          (zenity ignores the click command)
+ help                                              -      this text
+
+LIST
+  guitool_list [--text T] [--mode single|multiple|checklist|radiolist]
+               [--columns "A|B"] [--print-column N|all] -- cell cell ...
+  In checklist/radiolist rows the FIRST cell is TRUE/FALSE (preselected state)
+  and the default print column is 2 (1 otherwise). Prints one value per line.
+  dialog prints only the first data column (tag).
+
+FORM
+  guitool_form "msg" "type|Label|default" ...        values joined by "|" on stdout
+  types: entry password readonly number check combo comboedit date file dir
+         color font scale text label
+  defaults: combo "^low!mid!high" (^ = preselected), number "5!0..100!1"
+            (value!min..max!step), check TRUE|FALSE. Labels must not contain
+            ":" or "|".
+  zenity: entry password date combo text only. dialog: entry password only.
+
+NOTEBOOK / PANED (yad only)
+  guitool_notebook [--text T] "Tab1" spec... -- "Tab2" spec... -- ...
+  guitool_paned  [--text T] "Left" spec...  -- "Right" spec...
+  One output line per tab/pane, values joined by "|". Every spec is a form field.
+
+MULTIPROGRESS (yad only)
+  guitool_multiprogress "msg" "Bar1" "Bar2" ...      stdin: "N:percent" or "N:#label"
+
+OPTIONS (GUITOOL_* variables, set them inline for one call or export them)
+ GUITOOL_TITLE / GUITOOL_ICON   window title (default Elive) / window icon file
+ GUITOOL_FALLBACK_YAD           1 (default) = warn and use another tool, 0 = error
+ GUITOOL_NO_MARKUP              1 = show the texts literally (yad/zenity)
+ GUITOOL_WORKINGSTART_WANTED    1 = re-show the working window after each dialog
+ GUITOOL_TIMEOUT                seconds before the dialog closes by itself
+ GUITOOL_SIZE_PERCENT           scale of all default sizes (default 50, 100 = big)
+ GUITOOL_PULSE_INTERVAL         seconds between pulses of the working bar (0.5)
+
+TESTING
+  guitool_testgui [yad|zenity|dialog] [name-filter]
+  Demo of every mode with the chosen tool, each result shown with el_info.
+
+NOTES FOR AGENTS
+ - Always quote the message; capture stdout with $( ) and check the return code.
+ - In the *inv* modes the positive answer is the LEFT button and the safe
+   answer (No) is the right/default one.
+ - zenity cannot tell Esc from Cancel: in the *inv* modes Esc counts as "yes".
+ - A dialog opened while working_start is active hides the working window
+   first (it can be re-shown with GUITOOL_WORKINGSTART_WANTED=1).
+EOF
+  return 0
+}
 
 #===  FUNCTION  ================================================================
 #          NAME:  guitool_size_get
@@ -922,7 +1026,9 @@ guitool(){
   shift $(( $# < 2 ? $# : 2 ))
 
   case "${mode_v}" in
-    "")             el_error "guitool: usage: guitool MODE \"message\" [args]"; return 1 ;;
+    ""|help|-h|--help)
+                    [[ -z "${mode_v}" ]] && { el_error "guitool: usage: guitool MODE \"message\" [args]"; return 1; }
+                    guitool_help; return 0 ;;
     working_start)  guitool_working start "${msg_v}"; return $? ;;
     working_stop)   guitool_working stop; return 0 ;;
     info)           kind_v="info";    right_v="$(TEXTDOMAIN="elive-tools" eval_gettext "OK")" ;;

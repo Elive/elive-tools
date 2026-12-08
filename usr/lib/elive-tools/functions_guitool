@@ -7,7 +7,7 @@
 #
 # guitool help                # full usage, written to be fed to AI agents too
 # guitool MODE "message" [args]
-#   info | error | warning | question | yesnoquestion | rebootwanted
+#   info | error | warning | question | yesnoquestion | question3 | rebootwanted
 #   yesnoquestioninv | yesnoquestioninvbutcontinue
 #   working_start | working_stop
 #   entry "msg" [default]        password "msg"
@@ -15,11 +15,12 @@
 #   color "" [initial]           font "" [initial]          (yad only)
 #   calendar "msg" [YYYY-MM-DD]  scale "msg" [min max value step]
 #   text "title" "content"       textfile "title" /path     textedit "title" [initial]
-#   progress "msg" [pulsate]     log "title"  (both read stdin)
+#   progress "msg" [pulsate] [nocancel] [autokill]   log "title"  (both read stdin)
 #   countdown "msg" [seconds]
 #   dnd "msg" | icons "msg" [dir] | print "title" file [TYPE] | html "" uri  (yad only)
 # Other functions: guitool_list, guitool_form, guitool_notebook, guitool_paned,
-#   guitool_multiprogress, guitool_notification, guitool_testgui
+#   guitool_multiprogress, guitool_notification, guitool_testgui, guitool_widgets
+# Widget reference: guitool list-widgets [filter]
 # Results go to stdout; return code 0 = accepted/yes, 1 = cancelled/no/error.
 # Tunables: GUITOOL_TITLE GUITOOL_ICON GUITOOL_FALLBACK_YAD GUITOOL_NO_MARKUP
 #   GUITOOL_WORKINGSTART_WANTED GUITOOL_TIMEOUT GUITOOL_SIZE_PERCENT GUITOOL_PULSE_INTERVAL
@@ -96,6 +97,8 @@ CALL
 MODES                                              TOOLS  OUTPUT / RETURN
  info|error|warning "msg"                          YZD    - / 0
  question|yesnoquestion "msg"                      YZD    buttons [No][Yes], Yes = right default: 0=yes 1=no
+ question3 "msg" [yes] [no] [cancel]               YZD    three buttons: 0=1st 1=2nd 2=cancel/Esc
+                                                          (zenity: emulated with two chained dialogs)
  rebootwanted "msg"                                YZD    buttons [Just continue][Reboot]: 0 = reboot wanted
  yesnoquestioninv "msg"                            YZD    buttons [Yes, do that][No], No = right default: 0=yes 1=no
  yesnoquestioninvbutcontinue "msg"                 YZD    same, second button "No, continue"
@@ -113,13 +116,15 @@ MODES                                              TOOLS  OUTPUT / RETURN
  textfile "title" /path/file                       YZD    read-only viewer
  textedit "title" ["initial text"]                 YZD    edited text
  log "title"                                       YZD    live viewer fed by stdin
- progress "msg" [pulsate]                          YZD    stdin: numbers 0-100 = percent, "#text" = label
+ progress "msg" [pulsate] [nocancel] [autokill]    YZD    stdin: numbers 0-100 = percent, "#text" = label
+                                                          (nocancel: hides the buttons, autokill: yad only)
  countdown "msg" [secs=10]                         YZD    0 = time ran out, 1 = cancelled
  dnd "msg" | icons "msg" [dir] | print "title" file [TYPE] | html "" URI
                                                    Y only (html needs a GTK3 build of yad)
  notification "tooltip" [icon] [cmd] [secs]        YZ     tray icon, returns immediately
                                                           (zenity ignores the click command)
  help                                              -      this text
+ list-widgets [filter]                             -      table of all the available widgets
 
 LIST
   guitool_list [--text T] [--mode single|multiple|checklist|radiolist]
@@ -127,6 +132,8 @@ LIST
   In checklist/radiolist rows the FIRST cell is TRUE/FALSE (preselected state)
   and the default print column is 2 (1 otherwise). Prints one value per line.
   dialog prints only the first data column (tag).
+  If no cells are given and stdin is a pipe, the rows are read from stdin
+  (one cell per line), like the old "printf ... | zenity --list" calls.
 
 FORM
   guitool_form "msg" "type|Label|default" ...        values joined by "|" on stdout
@@ -452,13 +459,15 @@ guitool_prepare(){
 
 #===  FUNCTION  ================================================================
 #          NAME:  guitool_message
-#   DESCRIPTION:  Message with 1 or 2 buttons; with two, the right one is the default/positive
-#    PARAMETERS:  $1 = kind (info|error|warning|question), $2 = text, $3 = left label (optional), $4 = right label
+#   DESCRIPTION:  Message with 2 or 3 buttons; with two, the right one is the default/positive
+#    PARAMETERS:  $1 = kind (info|error|warning|question), $2 = text, $3 = left label (optional),
+#                 $4 = right label, $5 = third/cancel label (optional: 3-button mode,
+#                 returns 0 = $3, 1 = $4, 2 = $5 or Esc/close)
 #       RETURNS:  0 right button, 1 left button, 2 closed/Esc/timeout
 #       EXAMPLE:  guitool_message question "Sure?" "No" "Yes"
 #===============================================================================
 guitool_message(){
-  local kind_v="${1}" text_v="${2}" left_v="${3}" right_v="${4}" image_v rc_v=0
+  local kind_v="${1}" text_v="${2}" left_v="${3}" right_v="${4}" third_v="${5}" image_v rc_v=0
   local btn_a=() opt_a=()
 
   [[ -z "${right_v}" ]] && right_v="$(TEXTDOMAIN="elive-tools" eval_gettext "OK")"
@@ -474,12 +483,28 @@ guitool_message(){
 
   case "${GUITOOL_BACKEND}" in
     yad)
+      if [[ -n "${third_v}" ]] ; then
+        # three buttons, left to right: $3 = 0, $4 = 1, $5 (cancel) = 2
+        "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --image="${image_v}" --text="${text_v}" \
+          --button="${left_v}:0" --button="${right_v}:1" --button="${third_v}:2"
+        rc_v=$?
+        case "${rc_v}" in 0) return 0 ;; 1) return 1 ;; *) return 2 ;; esac
+      fi
       [[ -n "${left_v}" ]] && btn_a=( --button="${left_v}:1" )
       "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --image="${image_v}" --text="${text_v}" "${btn_a[@]}" --button="${right_v}:0"
       rc_v=$?
       case "${rc_v}" in 0) return 0 ;; 1) return 1 ;; *) return 2 ;; esac
       ;;
     zenity)
+      if [[ -n "${third_v}" ]] ; then
+        # zenity has only two buttons: chain two questions to tell the three apart
+        "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --question --text="${text_v}" \
+          --ok-label="${left_v}" --cancel-label="${right_v} / ${third_v}" 2>/dev/null
+        [[ $? -eq 0 ]] && return 0
+        "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --question --text="${text_v}" \
+          --ok-label="${right_v}" --cancel-label="${third_v}" 2>/dev/null
+        case "$?" in 0) return 1 ;; *) return 2 ;; esac
+      fi
       if [[ -n "${left_v}" ]]; then
         opt_a=( --question --cancel-label="${left_v}" )
       else
@@ -494,6 +519,12 @@ guitool_message(){
         "${GUITOOL_CMD_a[@]}" --ok-label "${right_v}" --msgbox "${text_v}" 0 0
         rc_v=$?
         [[ ${rc_v} -eq 0 ]] && return 0 || return 2
+      fi
+      if [[ -n "${third_v}" ]] ; then
+        "${GUITOOL_CMD_a[@]}" --yes-label "${left_v}" --no-label "${right_v}" \
+          --extra-button --extra-label "${third_v}" --yesno "${text_v}" 0 0
+        rc_v=$?
+        case "${rc_v}" in 0) return 0 ;; 1) return 1 ;; 3) return 2 ;; *) return 2 ;; esac
       fi
       # dialog puts "yes" on the left: swap labels so the positive/default is the right one
       "${GUITOOL_CMD_a[@]}" --yes-label "${left_v}" --no-label "${right_v}" --default-button no --yesno "${text_v}" 0 0
@@ -615,6 +646,14 @@ guitool_list(){
     single|multiple)     : "${columns_v:=Item}"; : "${pcol_v:=1}" ;;
     *) el_error "guitool_list: unknown mode '${mode_v}'"; return 1 ;;
   esac
+
+  # no cells on the command line and stdin is a pipe: read the rows from stdin
+  # (one cell per line, like the old "printf ... | zenity --list" calls)
+  if [[ $# -eq 0 ]] && ! [[ -t 0 ]] ; then
+    while IFS= read -r item_v ; do
+      [[ -n "${item_v}" ]] && set -- "${@}" "${item_v}"
+    done
+  fi
 
   rest_v="${columns_v}|"
   while [[ -n "${rest_v}" ]]; do
@@ -972,6 +1011,7 @@ guitool_notification(){
 guitool_dialog(){
   local mode_v="${1}" msg_v="${2}" size_v="msg" rc_v=0 out_v="" tmp_f="" file_v="" start_v=""
   local a1_v a2_v a3_v a4_v y_v m_v d_v nums_v r_v g_v b_v i_v tick_v
+  local pulsate_v=0 nc_v=0 ak_v=0
   local opt_a=()
 
   shift $(( $# < 2 ? $# : 2 ))
@@ -1092,6 +1132,14 @@ guitool_dialog(){
       ;;
 
     progress)
+      # keywords: pulsate, nocancel (no cancel/close buttons), autokill (yad only)
+      for a1_v in "${@}" ; do
+        case "${a1_v}" in
+          pulsate)  pulsate_v=1 ;;
+          nocancel) nc_v=1 ;;
+          autokill) ak_v=1 ;;
+        esac
+      done
       case "${GUITOOL_BACKEND}" in
         dialog)
           # "#text" lines -> dialog "XXX" blocks
@@ -1100,7 +1148,9 @@ guitool_dialog(){
           ;;
         yad)
           opt_a=( --progress --text="${msg_v}" --auto-close )
-          if [[ "${1}" == "pulsate" ]]; then
+          [[ ${nc_v} -eq 1 ]] && opt_a+=( --no-buttons )   # yad has no --no-cancel
+          [[ ${ak_v} -eq 1 ]] && opt_a+=( --auto-kill )
+          if [[ ${pulsate_v} -eq 1 ]]; then
             # --pulsate does not animate in every yad build: the ticker keeps
             # switching the label text, while the user stdin lines pass through
             opt_a+=( --pulsate )
@@ -1117,7 +1167,8 @@ guitool_dialog(){
           ;;
         *)
           opt_a=( --progress --text="${msg_v}" --auto-close )
-          [[ "${1}" == "pulsate" ]] && opt_a+=( --pulsate )
+          [[ ${nc_v} -eq 1 ]] && opt_a+=( --no-cancel )
+          [[ ${pulsate_v} -eq 1 ]] && opt_a+=( --pulsate )
           "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" "${opt_a[@]}"
           ;;
       esac
@@ -1197,7 +1248,7 @@ guitool_dialog(){
 #       EXAMPLE:  guitool yesnoquestion "Continue?" && echo yes
 #===============================================================================
 guitool(){
-  local mode_v="${1}" msg_v="${2}" kind_v="" left_v="" right_v="" support_v="yad zenity dialog"
+  local mode_v="${1}" msg_v="${2}" kind_v="" left_v="" right_v="" third_v="" support_v="yad zenity dialog"
   local rc_v=0 positive_v="any" was_working_v=0 norestore_v=0
   # internal state is local, so the environment stays clean after every call
   local GUITOOL_BIN GUITOOL_BACKEND GUITOOL_CMD_a GUITOOL_SIZE_a GUITOOL_FIELDS_a GUITOOL_VALUES_a
@@ -1209,6 +1260,8 @@ guitool(){
     ""|help|-h|--help)
                     [[ -z "${mode_v}" ]] && { el_error "guitool: usage: guitool MODE \"message\" [args]"; return 1; }
                     guitool_help; return 0 ;;
+    list-widgets|--list-widgets|widgets)
+                    guitool_widgets "${1:-}"; return 0 ;;
     working_start)  guitool_working start "${msg_v}"; return $? ;;
     working_stop)   guitool_working stop; return 0 ;;
     info)           kind_v="info";    right_v="$(TEXTDOMAIN="elive-tools" eval_gettext "OK")" ;;
@@ -1234,6 +1287,14 @@ guitool(){
       left_v="$(TEXTDOMAIN="elive-tools" eval_gettext "Yes, do that")"
       right_v="$(TEXTDOMAIN="elive-tools" eval_gettext "No, continue")"
       ;;
+    question3)
+      # three buttons: rc 0 = 1st (default "Yes"), 1 = 2nd ("No"), 2 = 3rd/cancel/Esc
+      kind_v="question"; positive_v="three"
+      left_v="${1:-$(TEXTDOMAIN="elive-tools" eval_gettext "Yes")}"
+      right_v="${2:-$(TEXTDOMAIN="elive-tools" eval_gettext "No")}"
+      third_v="${3:-$(TEXTDOMAIN="elive-tools" eval_gettext "Cancel")}"
+      shift $(( $# < 3 ? $# : 3 ))
+      ;;
     entry|password|file|dir|save|calendar|scale|text|textfile|textedit|progress|log|countdown) ;;
     color|files)                support_v="yad zenity" ;;
     font|dnd|icons|print|html)  support_v="yad" ;;
@@ -1246,12 +1307,13 @@ guitool(){
   [[ ${was_working_v} -eq 1 ]] && guitool_working stop
 
   if [[ -n "${kind_v}" ]]; then
-    guitool_message "${kind_v}" "${msg_v}" "${left_v}" "${right_v}"
+    guitool_message "${kind_v}" "${msg_v}" "${left_v}" "${right_v}" "${third_v}"
     rc_v=$?
     # message returns 0 right / 1 left / 2 closed; zenity cannot tell Esc from the left button
     case "${positive_v}" in
       right) [[ ${rc_v} -eq 0 ]] && rc_v=0 || rc_v=1 ;;
       left)  [[ ${rc_v} -eq 1 ]] && rc_v=0 || rc_v=1 ;;
+      three) : ;;   # question3: keep 0 = 1st, 1 = 2nd, 2 = cancel as returned
       *)     rc_v=0 ;;
     esac
     [[ "${mode_v}" == "rebootwanted" && ${rc_v} -eq 0 ]] && norestore_v=1
@@ -1379,5 +1441,69 @@ guitool_testgui(){
   rm -f "${GUITOOL_TEST_ERR}"
   el_info "guitool_testgui finished: ${GUITOOL_TEST_COUNT} tests with ${guitool}"
 
+  return 0
+}
+
+#===  FUNCTION  ================================================================
+#          NAME:  guitool_widgets
+#   DESCRIPTION:  Print a reference table of all the available widgets/dialogs
+#    PARAMETERS:  $1 = filter (optional, only the matching widgets are shown)
+#       RETURNS:  0
+#       EXAMPLE:  guitool list-widgets ; guitool list-widgets progress
+#===============================================================================
+guitool_widgets(){
+  local filter_v="${1:-}" tool_v="${guitool%% *}" name_v tools_v usage_v result_v
+  [[ -z "${tool_v}" ]] && tool_v="yad"
+  case "${tool_v}" in
+    yad|zenity|dialog) ;;
+    *) tool_v="yad" ;;
+  esac
+
+  printf '%-32s %-7s %-52s %s\n' "WIDGET" "TOOLS" "USAGE" "RESULT / RETURN"
+  printf '%-32s %-7s %-52s %s\n' "------" "-----" "-----" "---------------"
+  while IFS='~' read -r name_v tools_v usage_v result_v ; do
+    [[ -z "${name_v}" || "${name_v}" == \#* ]] && continue
+    [[ -n "${filter_v}" && "${name_v}" != *"${filter_v}"* ]] && continue
+    printf '%-32s %-7s %-52s %s\n' "${name_v}" "${tools_v}" "${usage_v}" "${result_v}"
+  done <<'EOF'
+info~Y Z D~guitool info "msg"~rc 0
+error~Y Z D~guitool error "msg"~rc 0
+warning~Y Z D~guitool warning "msg"~rc 0
+question / yesnoquestion~Y Z D~guitool question "msg"~0=yes 1=no
+question3~Y Z D~guitool question3 "msg" [yes] [no] [cancel]~0=1st 1=2nd 2=cancel/Esc (zenity: two chained dialogs)
+rebootwanted~Y Z D~guitool rebootwanted "msg"~0=reboot wanted 1=continue
+yesnoquestioninv~Y Z D~guitool yesnoquestioninv "msg"~0=yes 1=no (default = no)
+yesnoquestioninvbutcontinue~Y Z D~guitool yesnoquestioninvbutcontinue "msg"~0=yes 1=no,continue
+working_start / working_stop~Y Z D~guitool working_start ["msg"] ; guitool working_stop~background pulsating window
+entry~Y Z D~guitool entry "msg" [default]~text on stdout
+password~Y Z D~guitool password "msg"~text on stdout
+calendar~Y Z D~guitool calendar "msg" [YYYY-MM-DD]~YYYY-MM-DD
+scale~Y Z D~guitool scale "msg" [min max value step]~number
+color~Y Z~guitool color "" [initial]~#rrggbb
+font~Y~guitool font "" [initial]~font description
+file~Y Z D~guitool file "title" [start] [filters...]~path
+files~Y Z~guitool files "title" [start]~one path per line
+dir~Y Z D~guitool dir "title" [start]~path
+save~Y Z~guitool save "title" [start]~path
+text~Y Z D~guitool text "title" "content"~read-only viewer
+textfile~Y Z D~guitool textfile "title" /path/file~read-only viewer
+textedit~Y Z D~guitool textedit "title" [initial text]~edited text
+log~Y Z D~(cmd) | guitool log "title"~live viewer fed by stdin
+progress~Y Z D~(cmd) | guitool progress "msg" [pulsate] [nocancel] [autokill]~0 done 1 cancelled (autokill: yad only)
+countdown~Y Z D~guitool countdown "msg" [secs]~0=timeout 1=cancelled
+dnd~Y~guitool dnd "msg"~dropped data
+icons~Y~guitool icons "msg" [dir]~-
+print~Y~guitool print "title" file [TEXT/IMAGE/RAW]~-
+html~Y gtk3~guitool html "" URI~0 closed 1 error
+notification~Y Z~guitool_notification "tooltip" [icon] [cmd] [secs]~tray icon
+list~Y Z D~guitool_list [--text T] [--mode single/multiple/checklist/radiolist] [--columns "A|B"] [--print-column N|all] -- cells...~one value per line (rows can also be read from stdin)
+form~Y Z D~guitool_form "msg" "type|Label|default" ...~values joined by "|" on stdout
+notebook~Y~guitool_notebook [--text T] "Tab" spec... -- "Tab2" spec...~one line per tab
+paned~Y~guitool_paned [--text T] "Left" spec... -- "Right" spec...~one line per pane
+multiprogress~Y~(cmd) | guitool_multiprogress "msg" "Bar1" "Bar2"~0 done 1 cancelled
+help~-~guitool help~full usage text
+list-widgets~-~guitool list-widgets [filter]~this table
+testgui~-~guitool_testgui [yad|zenity|dialog] [filter]~demo of every widget
+EOF
   return 0
 }

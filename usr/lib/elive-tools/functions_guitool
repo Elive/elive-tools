@@ -14,6 +14,8 @@
 #   working_start | working_stop
 #   entry "msg" [default] [items...]   password "msg"
 #   confirm "msg" [word]   (repeated until the word is typed; default "YES")
+#   consent "content" [checkbox label]  (text viewer with "I accept" checkbox)
+#   buildlist "msg" item...   (+item = preselected; dual-list builder)
 #   number "msg" [min max default step prec]
 #   file|files|dir|save "title" [start_path] ["Name | *.ext" ...]
 #   color "" [initial]           font "" [initial]          (yad only)
@@ -21,11 +23,11 @@
 #   time "msg" [HH:MM:SS]
 #   text "title" "content"       textfile "title" /path     textedit "title" [initial]
 #   progress "msg" [pulsate] [nocancel] [autokill]   log "title"  (both read stdin)
-#   countdown "msg" [seconds]   splash "msg" [seconds]  (yad: borderless window)
+#   countdown "msg" [seconds]   splash "msg" [seconds] [pulsate]  (yad: borderless)
 #   dnd "msg" | icons "msg" [dir] | print "title" file [TYPE] | html "" uri  (elsurf)
-# Other functions: guitool_list, guitool_form, guitool_wizard, guitool_notebook, guitool_paned,
-#   guitool_multiprogress, guitool_notification, guitool_notify, guitool_html,
-#   guitool_testgui, guitool_widgets
+# Other functions: guitool_list, guitool_form, guitool_buildlist, guitool_wizard, guitool_notebook, guitool_paned,
+#   guitool_consent, guitool_multiprogress, guitool_notification,
+#   guitool_notify, guitool_html, guitool_testgui, guitool_widgets
 # Widget reference: guitool list-widgets [filter]
 # Results go to stdout; return code 0 = accepted/yes, 1 = cancelled/no/error.
 # Tunables: GUITOOL_TITLE GUITOOL_ICON GUITOOL_FALLBACK_YAD GUITOOL_NO_MARKUP
@@ -35,6 +37,7 @@
 #   GUITOOL_LAYER GUITOOL_KILL_PARENT GUITOOL_PRINT_PID GUITOOL_ALWAYS_PRINT_RESULT
 #   GUITOOL_COLOR_MODE GUITOOL_COLOR_ALPHA GUITOOL_COLOR_PALETTE GUITOOL_CALENDAR_WEEKS
 #   GUITOOL_CALENDAR_DETAILS GUITOOL_FILE_PREVIEW GUITOOL_FILE_QUOTED
+#   GUITOOL_AUTO_SIZE GUITOOL_CONSENT_IMAGE
 #===============================================================================
 
 GUITOOL_TITLE="${GUITOOL_TITLE:-Elive}"
@@ -131,6 +134,8 @@ LIST
   and the default print column is 2 (1 otherwise). Prints one value per line.
   dialog prints only the first data column (tag).
   In tree rows the FIRST cell is "id[:parent]" (yad and dialog: treeview).
+  --mode treecheck (yad) adds a checklist to the tree: the FIRST cell of
+  each row is "id[:parent]", the SECOND one is TRUE/FALSE, then the cells.
   Column names accept a yad type suffix: "Icon:IMG", "Tip:TIP", "Bar:BAR"
   (icons, tooltips and per-row progress bars; stripped for zenity/dialog).
   Extra options (yad, except where noted):
@@ -145,6 +150,21 @@ LIST
   If no cells are given and stdin is a pipe, the rows are read from stdin
   (one cell per line), like the old "printf ... | zenity --list" calls;
   with --listen the rows are streamed live into the dialog instead.
+
+CONSENT
+  guitool_consent "content" [checkbox label]
+  Text viewer with a mandatory "I accept" checkbox (yad: form CHK field,
+  zenity: --text-info --checkbox, dialog: textbox + yesno). The dialog is
+  repeated until the user accepts it; refused or cancelled = return code 1.
+  No default window size is applied (pass --width/--height to set one);
+  yad shows a default warning image, override it with --image=...
+
+BUILDLIST
+  guitool_buildlist "msg" item...        (+item = preselected)
+  Dual-list builder: move the items between the left (available) and the
+  right (selected) list. dialog uses its native --buildlist; yad and zenity
+  emulate it with a checklist (checked = selected). Prints the selected
+  items, one per line; rc 0 = accepted, 1 = cancelled.
 
 FORM
   guitool_form "msg" "type|Label|default" ...        values joined by "|" on stdout
@@ -183,6 +203,9 @@ OPTIONS (GUITOOL_* variables, set them inline for one call or export them)
  GUITOOL_TIMEOUT                seconds before the dialog closes by itself
  GUITOOL_SIZE_PERCENT           scale of all default sizes (default 50, 100 = big)
  GUITOOL_WIDTH / GUITOOL_HEIGHT override the window size in pixels (0 = automatic)
+ GUITOOL_AUTO_SIZE              0 = skip the default sizes (the consent dialog
+                                does it by default); use explicit --width=
+                                /--height= options to set a size then
  GUITOOL_POSX / GUITOOL_POSY    position in percent of the resolution (yad only),
                                 e.g. "30 40" = 30% of the width, 40% of the height
  GUITOOL_CENTER                 1 (default) = --center in yad, 0 = let the WM place it
@@ -302,6 +325,12 @@ guitool_size_get(){
 
   GUITOOL_SIZE_a=()
   if [[ "${GUITOOL_BACKEND}" == "dialog" ]]; then
+    [[ -n "${print_v}" ]] && echo "auto"
+    return 0
+  fi
+
+  # global switch to skip the default sizes: only explicit sizes apply
+  if [[ "${GUITOOL_AUTO_SIZE:-1}" == "0" ]] ; then
     [[ -n "${print_v}" ]] && echo "auto"
     return 0
   fi
@@ -653,7 +682,7 @@ guitool_working(){
         el_add_on_exit "guitool_working stop"
       fi
 
-      guitool_size_get msg
+      GUITOOL_AUTO_SIZE=1 guitool_size_get msg
       case "${GUITOOL_BACKEND}" in
         yad)
           opt_a=( --progress --pulsate --no-buttons --no-escape --text="${msg_v}" )
@@ -732,6 +761,7 @@ guitool_list(){
     checklist|radiolist) check_v=1; : "${columns_v:=Pick|Item}"; : "${pcol_v:=2}" ;;
     single|multiple)     : "${columns_v:=Item}"; : "${pcol_v:=1}" ;;
     tree)                : "${columns_v:=Item}"; : "${pcol_v:=1}"; support_v="yad dialog" ;;
+    treecheck)           check_v=1; : "${columns_v:=Pick|Item}"; : "${pcol_v:=2}"; support_v="yad" ;;
     *) el_error "guitool_list: unknown mode '${mode_v}'"; return 1 ;;
   esac
   [[ ${listen_v} -eq 1 ]] && support_v="yad zenity"
@@ -766,6 +796,7 @@ guitool_list(){
         checklist) opt_a=( --checklist ) ;;
         radiolist) opt_a=( --radiolist ) ;;
         tree)      opt_a=( --tree ); [[ ${expanded_v} -eq 1 ]] && opt_a+=( --tree-expanded ) ;;
+        treecheck) opt_a=( --tree --checklist ); [[ ${expanded_v} -eq 1 ]] && opt_a+=( --tree-expanded ) ;;
       esac
       [[ "${pcol_v}" == "all" ]] && pcol_v=0
       [[ -n "${limit_v}" && "${limit_v}" != *[!0-9]* ]] && opt_a+=( --limit="${limit_v}" )
@@ -774,8 +805,9 @@ guitool_list(){
       [[ ${editable_v} -eq 1 ]] && opt_a+=( --editable )
       [[ -n "${rowact_v}" ]] && opt_a+=( --row-action="${rowact_v}" )
       [[ -n "${dclick_v}" ]] && opt_a+=( --dclick-action="${dclick_v}" )
-      if [[ "${mode_v}" == "tree" ]] ; then
-        # rows: "id[:parent]" followed by one cell per column
+      if [[ "${mode_v}" == "tree" || "${mode_v}" == "treecheck" ]] ; then
+        # rows: "id[:parent]" then the column values (in treecheck the first
+        # column value is the TRUE/FALSE checkbox state)
         while [[ $# -ge $(( ncols_v + 1 )) ]] ; do
           data_a+=( "${1}" ); shift
           for (( c_v=1; c_v<=ncols_v; c_v++ )) ; do
@@ -1308,6 +1340,155 @@ guitool_notify(){
 }
 
 #===  FUNCTION  ================================================================
+#          NAME:  guitool_consent
+#   DESCRIPTION:  Text viewer with a mandatory consent checkbox ("I read and
+#                 accept..."): the dialog is repeated until the checkbox is
+#                 ticked (yad) or the OK button is pressed (zenity forces the
+#                 checkbox before enabling OK); dialog shows the text first
+#                 and then asks the consent question
+#    PARAMETERS:  $1 = consent text, $2 = checkbox label (optional)
+#       RETURNS:  0 accepted (checkbox ticked), 1 refused / cancelled
+#       EXAMPLE:  guitool_consent "$( cat /usr/share/common-licenses/GPL-3 )" \
+#                   "I have read and accept the license terms"
+#===============================================================================
+guitool_consent(){
+  local content_v="${1}" check_v="${2}" rc_v=0 out_v="" tmp_f=""
+  local warn_v
+
+  el_check_variables "content_v" || return 1
+  [[ -z "${check_v}" ]] && \
+    check_v="$(TEXTDOMAIN="elive-tools" eval_gettext "I have read and accept the above")"
+  warn_v="$(TEXTDOMAIN="elive-tools" eval_gettext "You must accept the consent checkbox to continue")"
+
+  guitool_prepare consent "yad zenity dialog" || return 1
+  guitool_opts_apply "${GUITOOL_USEROPTS_a[@]}"
+  # no default window size: only explicit --width/--height options apply
+  GUITOOL_AUTO_SIZE=0 guitool_size_get text
+  content_v="$(guitool_text "${content_v}")"
+
+  case "${GUITOOL_BACKEND}" in
+    yad)
+      # emulated with a form: the consent text on top and a CHK field below;
+      # default warning image unless the caller passed its own image
+      local useropts_v="${GUITOOL_USEROPTS_a[*]:-} ${GUITOOL_EXTRA_OPTS:-}"
+      local img_a=()
+      if [[ "${useropts_v}" != *--image=* && "${useropts_v}" != *--window-icon=* ]] ; then
+        img_a=( --image="${GUITOOL_CONSENT_IMAGE:-gtk-dialog-warning}" )
+      fi
+      while : ; do
+        out_v="$("${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" "${img_a[@]}" --form \
+                   --text="${content_v}" --field="${check_v}":CHK "FALSE")"
+        rc_v=$?
+        [[ ${rc_v} -ne 0 ]] && return 1                  # cancelled
+        [[ "${out_v%%|*}" == "TRUE" ]] && return 0       # accepted
+        el_warning "${warn_v}"
+        LC_ALL=C sleep 0.3
+      done
+      ;;
+    zenity)
+      # zenity has a native checkbox in the text-info dialog
+      tmp_f="$(mktemp)" || return 1
+      printf '%s\n' "${content_v}" >"${tmp_f}"
+      while : ; do
+        "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --text-info --filename="${tmp_f}" \
+          --checkbox="${check_v}"
+        rc_v=$?
+        [[ ${rc_v} -eq 0 ]] && break
+        [[ ${rc_v} -eq 1 ]] && { rm -f "${tmp_f}" ; return 1 ; }   # cancelled
+        el_warning "${warn_v}"
+        LC_ALL=C sleep 0.3
+      done
+      rm -f "${tmp_f}"
+      return 0
+      ;;
+    dialog)
+      # no checkbox widget: show the text first and then ask for the consent
+      tmp_f="$(mktemp)" || return 1
+      printf '%s\n' "${content_v}" >"${tmp_f}"
+      while : ; do
+        "${GUITOOL_CMD_a[@]}" --textbox "${tmp_f}" 0 0
+        "${GUITOOL_CMD_a[@]}" --yesno "${check_v}" 0 0
+        rc_v=$?
+        case ${rc_v} in
+          0) rm -f "${tmp_f}" ; return 0 ;;
+          1) el_warning "${warn_v}" ; LC_ALL=C sleep 0.3 ;;
+          *) rm -f "${tmp_f}" ; return 1 ;;
+        esac
+      done
+      ;;
+  esac
+
+  return 1
+}
+
+#===  FUNCTION  ================================================================
+#          NAME:  guitool_buildlist
+#   DESCRIPTION:  Dual-list builder: move items between the left (available)
+#                 and the right (selected) list. dialog uses its native
+#                 --buildlist widget; yad and zenity emulate it with a
+#                 checklist (checked = selected)
+#    PARAMETERS:  $1 = message, then the items; an item prefixed with "+"
+#                 starts preselected (on the right list)
+#       RETURNS:  0 accepted (selected items on stdout, one per line),
+#                 1 cancelled/error
+#       EXAMPLE:  guitool buildlist "Pick the packages to keep" vlc gimp +firefox
+#===============================================================================
+guitool_buildlist(){
+  local text_v="${1}" item_v rc_v=0 out_v="" sel_v
+  local opt_a=() row_a=()
+
+  shift $(( $# < 1 ? $# : 1 ))
+  [[ $# -eq 0 ]] && { el_error "guitool_buildlist: no items given"; return 1; }
+
+  guitool_prepare buildlist "yad zenity dialog" || return 1
+  guitool_size_get list
+  text_v="$(guitool_text "${text_v}")"
+
+  case "${GUITOOL_BACKEND}" in
+    dialog)
+      for item_v in "${@}" ; do
+        sel_v="off"
+        if [[ "${item_v}" == "+"* ]] ; then item_v="${item_v#+}" ; sel_v="on" ; fi
+        row_a+=( "${item_v}" "${item_v}" "${sel_v}" )
+      done
+      out_v="$("${GUITOOL_CMD_a[@]}" --separate-output --reorder \
+                 --buildlist "${text_v}" 0 0 0 "${row_a[@]}")"
+      rc_v=$?
+      ;;
+    yad)
+      # no native buildlist: checklist emulation (checked = selected)
+      opt_a=( --list --checklist --text="${text_v}" --separator=$'\n' --print-column=2 \
+                --column="$(TEXTDOMAIN="elive-tools" eval_gettext "Pick")" \
+                --column="$(TEXTDOMAIN="elive-tools" eval_gettext "Item")" )
+      for item_v in "${@}" ; do
+        sel_v="FALSE"
+        if [[ "${item_v}" == "+"* ]] ; then item_v="${item_v#+}" ; sel_v="TRUE" ; fi
+        opt_a+=( "${sel_v}" "${item_v}" )
+      done
+      out_v="$("${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" "${opt_a[@]}")"
+      rc_v=$?
+      out_v="$(printf '%s\n' "${out_v}" | sed 's/|$//')"
+      ;;
+    zenity)
+      opt_a=( --list --checklist --text="${text_v}" --separator=$'\n' --print-column=2 \
+                --column="Pick" --column="Item" )
+      for item_v in "${@}" ; do
+        sel_v="TRUE"
+        if [[ "${item_v}" == "+"* ]] ; then item_v="${item_v#+}" ; else sel_v="FALSE" ; fi
+        opt_a+=( "${sel_v}" "${item_v}" )
+      done
+      out_v="$("${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" "${opt_a[@]}")"
+      rc_v=$?
+      ;;
+  esac
+
+  [[ ${rc_v} -eq 0 ]] || return 1
+  [[ -n "${out_v}" ]] && printf '%s\n' "${out_v}"
+
+  return 0
+}
+
+#===  FUNCTION  ================================================================
 #          NAME:  guitool_html
 #   DESCRIPTION:  Render an URL, file or HTML content with the elsurf browser
 #                 (a simple window without buttons). yad --html does not work
@@ -1377,6 +1558,7 @@ guitool_opts_apply(){
           el_debug "guitool: ${key_v} skipped, not supported in ${GUITOOL_BACKEND}"
         fi
         ;;
+      --image:yad)                     add_a+=( --image="${val_v}" ) ;;
       --icon:yad)                      add_a+=( --window-icon="${val_v}" ) ;;
       --icon:zenity)
         if [[ "${GUITOOL_ZENITY_ICON}" == "1" ]] ; then
@@ -1416,7 +1598,7 @@ guitool_dialog(){
   local mode_v="${1}" msg_v="${2}" size_v="msg" rc_v=0 out_v="" tmp_f="" file_v="" start_v=""
   local a1_v a2_v a3_v a4_v a5_v def_v y_v m_v d_v nums_v r_v g_v b_v i_v tick_v
   local hh_v mm_v ss_v word_v
-  local pulsate_v=0 nc_v=0 ak_v=0
+  local pulsate_v=0 nc_v=0 ak_v=0 secs_v="" puls2_v=0
   local opt_a=()
 
   shift $(( $# < 2 ? $# : 2 ))
@@ -1702,13 +1884,32 @@ guitool_dialog(){
       ;;
 
     splash)
-      # borderless splash window (yad); the other backends show a plain info box
-      if [[ "${GUITOOL_BACKEND}" == "yad" ]] ; then
+      # borderless splash window (yad); the other backends show a plain info
+      # box. Optional "pulsate" keyword: borderless progress window with
+      # switching texts, closed after the given seconds (a borderless working)
+      secs_v="${1:-}"
+      [[ "${secs_v}" == *[!0-9]* ]] && secs_v=""
+      [[ -n "${secs_v}" ]] && shift
+      puls2_v=0
+      for a1_v in "${@}" ; do
+        [[ "${a1_v}" == "pulsate" ]] && puls2_v=1
+      done
+      if [[ "${GUITOOL_BACKEND}" == "yad" && ${puls2_v} -eq 1 ]] ; then
+        opt_a=( --splash --undecorated --skip-taskbar --no-buttons --no-escape
+                --progress --pulsate --auto-close )
+        (
+          guitool_ticker "${msg_v}" &
+          tick_v=$!
+          sleep "${secs_v:-10}"
+          kill "${tick_v}" 2>/dev/null
+          echo 100
+        ) | "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" "${opt_a[@]}" >/dev/null 2>&1 &
+      elif [[ "${GUITOOL_BACKEND}" == "yad" ]] ; then
         opt_a=( --splash --undecorated --skip-taskbar --no-buttons --no-escape )
-        [[ -n "${1}" && "${1}" != *[!0-9]* ]] && opt_a+=( --timeout="${1}" )
+        [[ -n "${secs_v}" ]] && opt_a+=( --timeout="${secs_v}" )
         "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --text="${msg_v}" "${opt_a[@]}" >/dev/null 2>&1 &
       else
-        opt_a=( --info --text="${msg_v}" --timeout="${1:-5}" )
+        opt_a=( --info --text="${msg_v}" --timeout="${secs_v:-5}" )
         "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" "${opt_a[@]}" >/dev/null 2>&1 &
       fi
       rc_v=$?
@@ -1805,7 +2006,7 @@ guitool(){
       third_v="${3:-$(TEXTDOMAIN="elive-tools" eval_gettext "Cancel")}"
       shift $(( $# < 3 ? $# : 3 ))
       ;;
-    entry|password|number|file|dir|save|calendar|scale|text|textfile|textedit|progress|log|countdown|splash|confirm) ;;
+    entry|password|number|file|dir|save|calendar|scale|text|textfile|textedit|progress|log|countdown|splash|confirm|consent|buildlist) ;;
     time)                       support_v="yad dialog" ;;
     color|files)                support_v="yad zenity" ;;
     font|dnd|icons|print|html)  support_v="yad" ;;
@@ -1815,6 +2016,18 @@ guitool(){
   # html does not use yad/zenity/dialog: it is rendered by the elsurf browser
   if [[ "${mode_v}" == "html" ]] ; then
     guitool_html "$@"
+    return $?
+  fi
+
+  # consent has its own loop and checkbox handling
+  if [[ "${mode_v}" == "consent" ]] ; then
+    guitool_consent "${msg_v}" "$@"
+    return $?
+  fi
+
+  # buildlist has its own row handling (dual-list builder)
+  if [[ "${mode_v}" == "buildlist" ]] ; then
+    guitool_buildlist "${msg_v}" "$@"
     return $?
   fi
 
@@ -1929,6 +2142,10 @@ guitool_testgui(){
   guitool_test_run "error details" 'guitool error "Short message for the user" "Full technical details:\ncommand failed with exit code 2\nsee /var/log/install.log line 42"'
   guitool_test_run "password"   'guitool password "Secret word?"'
   guitool_test_run "confirm"    'guitool confirm "This action will ERASE all the data of the disk and cannot be undone." "ERASE"'
+  guitool_test_run "consent"    'guitool_consent "These are the important terms of use:\nline one\nline two\nline three" "I have read and accept the terms above"'
+  guitool_test_run "buildlist"  'guitool buildlist "Move the items you want to keep to the right list" vlc gimp +firefox thunderbird'
+  guitool_test_run "treecheck"  'guitool_list --text "Pick whole categories or single items (yad)" --mode treecheck --columns "Pick|Item" -- "root" TRUE "Desktop" "net:root" FALSE "Internet" "web:net" FALSE "Web browsers"'
+  guitool_test_run "passmeter"  'guitool_passmeter "Choose a strong password (watch the quality label while typing, yad)"'
   guitool_test_run "calendar"   'guitool calendar "Pick a date" 2024-02-29'
   guitool_test_run "calendar weeks" 'GUITOOL_CALENDAR_WEEKS=1 GUITOOL_CALENDAR_DETAILS=/dev/null guitool calendar "Pick a date (week numbers and details file enabled, yad)" 2024-02-29'
   guitool_test_run "time"       'guitool time "Set the time" "12:34:56"'
@@ -1957,6 +2174,7 @@ guitool_testgui(){
   guitool_test_run "progress pulsate"  '(for i in 1 2 3 4; do echo "#tick ${i}"; sleep 1; done) | guitool progress "Pulsating demo" pulsate'
   guitool_test_run "countdown"         'guitool countdown "Continuing automatically" 5'
   guitool_test_run "splash"            'guitool splash "Loading Elive installer..." 4'
+  guitool_test_run "splash pulsate"    'guitool splash "Loading Elive installer..." 4 pulsate'
   guitool_test_run "timeout indicator" 'GUITOOL_TIMEOUT=10 guitool info "This dialog closes itself in 10 seconds (watch the countdown bar)"'
   guitool_test_run "print pid"         'GUITOOL_PRINT_PID=/tmp/guitool-pid-demo.txt guitool info "The dialog pid was stored in /tmp/guitool-pid-demo.txt"; rm -f /tmp/guitool-pid-demo.txt'
   guitool_test_run "working"           'guitool working_start "Working demo, pulsating..."; sleep 5; guitool working_stop'
@@ -2033,6 +2251,8 @@ yesnoquestioninvbutcontinue~Y Z D~guitool yesnoquestioninvbutcontinue "msg"~0=ye
 working_start / working_stop~Y Z D~guitool working_start ["msg"] ; guitool working_stop~background pulsating window
 entry~Y Z D~guitool entry "msg" [default] [items...]~text (yad/zenity: completion items)
 confirm~Y Z D~guitool confirm "msg" [word]~0 = word typed, 1 = cancelled (repeated until it matches)
+consent~Y Z D~guitool consent "content" [checkbox label]~0 = accepted 1 = refused/cancelled (repeated until accepted; no default size, warning image in yad)
+buildlist~Y Z D~guitool buildlist "msg" item... (+item = preselected)~selected items, one per line (dialog: native buildlist)
 password~Y Z D~guitool password "msg"~text on stdout
 number~Y Z D~guitool number "msg" [min max def step prec]~number (zenity: scale, dialog: rangebox)
 calendar~Y Z D~guitool calendar "msg" [YYYY-MM-DD]~YYYY-MM-DD
@@ -2058,9 +2278,10 @@ notification~Y Z~guitool_notification "tooltip" [icon] [cmd] [secs] [menu]~tray 
 notify~Y Z D~guitool_notify "title" [body] [icon] [secs] [urgency]~popup bubble (notify-send)
 list~Y Z D~guitool_list [--text T] [--mode single/multiple/checklist/radiolist/tree] [--columns "A|B"] [--print-column N|all] [--limit N|--tail|--listen|--editable|--search-column N] -- cells...~one value per line (rows can also be read from stdin)
 list (tree)~Y D~guitool_list --mode tree --columns "Item" -- "id[:parent]" "cell" ...~selected id (dialog: treeview)
+list (tree+check)~Y~guitool_list --mode treecheck --columns "Pick|Item" -- "id[:parent]" TRUE "cell" ...~selected values (yad only)
 list (types)~Y~guitool_list --columns "Icon:IMG|Tip:TIP|Bar:BAR" -- ...~yad column types: icons, tooltips, bars
 form~Y Z D~guitool_form [--changed-action CMD] "msg" "type|Label|default" ...~values joined by "|" (changed-action: yad)
-splash~Y Z D~guitool splash "msg" [seconds]~borderless splash window (yad; others: info box)
+splash~Y Z D~guitool splash "msg" [seconds] [pulsate]~borderless splash window ("pulsate": progress window, yad; others: info box)
 notebook~Y~guitool_notebook [--text T] "Tab" spec... -- "Tab2" spec...~one line per tab
 paned~Y~guitool_paned [--text T] "Left" spec... -- "Right" spec...~one line per pane
 wizard~Y D~guitool_wizard "Title" "Step" spec... -- "Step2" spec...~one line per step (Back/Next/Finish/Cancel)

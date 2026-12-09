@@ -40,6 +40,21 @@
 #   GUITOOL_AUTO_SIZE GUITOOL_CONSENT_IMAGE
 #===============================================================================
 
+# set the default frontend
+if [[ -n "$DISPLAY" ]] ; then
+    local guitool="${1:-${guitool:-yad}}"
+else
+    # if we don't have access to the graphical system and we are in an interactive terminal, use dialog by default
+    if [[ -n "$TERM" ]] ; then
+        if ! ((is_interactive)) ; then
+            el_warning "we are not in an interactive terminal? $0 - $FUNCNAME"
+        fi
+        local guitool="${1:-${guitool:-dialog}}"
+    fi
+fi
+local guitool="${1:-${guitool:-yad}}"
+
+
 GUITOOL_TITLE="${GUITOOL_TITLE:-Elive}"
 GUITOOL_ICON="${GUITOOL_ICON:-/usr/share/icons/gnome/256x256/apps/logo-elive.png}"
 GUITOOL_FALLBACK_YAD="${GUITOOL_FALLBACK_YAD:-1}"                 # 1 = warn and use another tool, 0 = el_error
@@ -2124,7 +2139,8 @@ guitool_test_run(){
 #       EXAMPLE:  guitool_testgui zenity ; guitool_testgui yad list
 #===============================================================================
 guitool_testgui(){
-  local guitool="${1:-${guitool:-yad}}" type_v sizes_v="" sample_v=$'Line one\nLine two\nLine three'
+  local type_v sizes_v=""
+  local sample_v=$'Line one\nLine two\nLine three'
   # internal state is kept local here too (testgui calls the internals directly)
   local GUITOOL_BIN GUITOOL_BACKEND GUITOOL_CMD_a GUITOOL_SIZE_a GUITOOL_FIELDS_a GUITOOL_VALUES_a
   local GUITOOL_YAD_GTK GUITOOL_ZENITY_ICON

@@ -114,24 +114,24 @@ take_screenshot(){
     cd "$tmpdir"
     rm -f *png *jpg
 
-    el_config_get
-    [[ -z "$conf_notifications_amount" ]] && conf_notifications_amount=0
-    notify_timeout=3400
-    if [[ "$conf_notifications_amount" -ge 10 ]] ; then
+    # UPDATE: deprecated / uneeded
+    # el_config_get
+    # [[ -z "$conf_notifications_amount" ]] && conf_notifications_amount=0
+    # notify_timeout=3400
+    # if [[ "$conf_notifications_amount" -ge 10 ]] ; then
         notify_timeout=400
-    fi
-
+    # fi
+    #
     # some info for the user
-    if ((is_mode_range)) ; then
-        if ((is_interactive)) ; then
-            el_info "$message_drag_range"
-        else
+    # if ((is_mode_range)) ; then
+    #     if ((is_interactive)) ; then
+    #         el_info "$message_drag_range"
+    #     else
             notify-send -e -t ${notify_timeout} -i document-page-setup "$( eval_gettext "Elive Screenshot" )" "${message_drag_range}\n\n${message_hotkeys}"
-            conf_notifications_amount="$(( $conf_notifications_amount + 1 ))"
-            el_config_save "conf_notifications_amount"
-        fi
-
-    fi
+    #         conf_notifications_amount="$(( $conf_notifications_amount + 1 ))"
+    #         el_config_save "conf_notifications_amount"
+    #     fi
+    # fi
 
     #if ((is_mode_delayed)) ; then
         #if ((is_interactive)) ; then

@@ -40,20 +40,6 @@
 #   GUITOOL_AUTO_SIZE GUITOOL_CONSENT_IMAGE
 #===============================================================================
 
-# set the default frontend
-if [[ -n "$DISPLAY" ]] ; then
-    local guitool="${1:-${guitool:-yad}}"
-else
-    # if we don't have access to the graphical system and we are in an interactive terminal, use dialog by default
-    if [[ -n "$TERM" ]] ; then
-        if ! ((is_interactive)) ; then
-            el_warning "we are not in an interactive terminal? $0 - $FUNCNAME"
-        fi
-        local guitool="${1:-${guitool:-dialog}}"
-    fi
-fi
-local guitool="${1:-${guitool:-yad}}"
-
 
 GUITOOL_TITLE="${GUITOOL_TITLE:-Elive}"
 GUITOOL_ICON="${GUITOOL_ICON:-/usr/share/icons/gnome/256x256/apps/logo-elive.png}"
@@ -102,6 +88,23 @@ fi
 if ! command -v el_dependencies_install >/dev/null 2>&1; then
   el_dependencies_install(){ el_error "missing dependency: ${1}"; return 1; }
 fi
+
+#
+# set the default frontend
+#
+if [[ -n "$DISPLAY" ]] ; then
+    local guitool="${1:-${guitool:-yad}}"
+else
+    # if we don't have access to the graphical system and we are in an interactive terminal, use dialog by default
+    if [[ -n "$TERM" ]] ; then
+        if ! ((is_interactive)) ; then
+            el_warning "we are not in an interactive terminal? $0 - $FUNCNAME"
+        fi
+        local guitool="${1:-${guitool:-dialog}}"
+    fi
+fi
+local guitool="${1:-${guitool:-yad}}"
+
 
 #===  FUNCTION  ================================================================
 #          NAME:  guitool_help

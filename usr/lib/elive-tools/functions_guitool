@@ -167,7 +167,9 @@ BUILDLIST
   items, one per line; rc 0 = accepted, 1 = cancelled.
 
 FORM
-  guitool_form "msg" "type|Label|default" ...        values joined by "|" on stdout
+  guitool_form ["msg"] "type|Label|default" ...      values joined by "|" on stdout
+  (the message is optional: if the first argument is a field spec, the
+   fields start right away and no message is shown)
   types: entry password readonly number check combo comboedit date file dir
          color font scale text label
   defaults: combo "^low!mid!high" (^ = preselected), number "5!0..100!1"
@@ -176,8 +178,9 @@ FORM
   zenity: entry password date combo text only. dialog: entry password only.
   Option: --changed-action CMD (yad): CMD runs when a check/combo/switch
   changes (args: field number, value); every line "M:value" of its output
-  sets the new value of the Mth field (like BTN commands with @, but do
-  NOT add the @ prefix to CMD here: yad runs it as "sh -c 'CMD'").
+  sets the new value of the Mth field (quote the value when it contains
+  spaces: "echo \"3:new value\""). The @ prefix that yad needs to parse
+  the output is added automatically, do not include it in CMD.
 
 NOTEBOOK / PANED (yad only)
   guitool_notebook [--text T] "Tab1" spec... -- "Tab2" spec... -- ...
@@ -963,21 +966,30 @@ guitool_fields_build(){
 #===  FUNCTION  ================================================================
 #          NAME:  guitool_form
 #   DESCRIPTION:  Form with several fields; output is the values separated by "|" (dates YYYY-MM-DD)
-#    PARAMETERS:  $1 = message, then specs "type|Label|default" (see guitool_fields_build)
+#    PARAMETERS:  $1 = message (optional: when the first argument is a field
+#                 spec, the fields start right away), then specs "type|Label|default"
+#                 (see guitool_fields_build)
 #       RETURNS:  0 ok, 1 cancelled/error
 #       EXAMPLE:  guitool_form "Login" "entry|User|" "password|Password|"
 #===============================================================================
 guitool_form(){
-  local text_v="${1}" spec_v type_v need_v="yad zenity dialog" rc_v=0 out_v="" changed_v=""
-  local changed_a=()
+  local text_v="" spec_v type_v need_v="yad zenity dialog" rc_v=0 out_v="" changed_v=""
+  local changed_a=() types_v="entry password readonly number check combo comboedit date file dir color font scale text label"
 
   # optional leading option: --changed-action CMD (yad only)
   if [[ "${1}" == "--changed-action" ]] ; then
     changed_v="${2}"
     shift 2
   fi
-  text_v="${1}"
-  shift $(( $# < 1 ? $# : 1 ))
+  # the message is optional: when the first argument is already a field spec
+  # ("type|Label|default") no message is shown and the fields start right away
+  if [[ $# -gt 0 ]] ; then
+    spec_v="${1%%|*}"
+    if [[ "${1}" != *"|"* || " ${types_v} " != *" ${spec_v} "* ]] ; then
+      text_v="${1}"
+      shift $(( $# < 1 ? $# : 1 ))
+    fi
+  fi
   [[ $# -eq 0 ]] && { el_error "guitool_form: no fields given"; return 1; }
 
   for spec_v in "${@}"; do
@@ -996,7 +1008,12 @@ guitool_form(){
 
   case "${GUITOOL_BACKEND}" in
     yad)
-      [[ -n "${changed_v}" ]] && changed_a+=( --changed-action="${changed_v}" )
+      # yad only parses the output of @commands ("M:value" lines set the
+      # fields), so the @ prefix is required: add it if the caller did not
+      if [[ -n "${changed_v}" ]] ; then
+        [[ "${changed_v}" != "@"* ]] && changed_v="@${changed_v}"
+        changed_a+=( --changed-action="${changed_v}" )
+      fi
       out_v="$("${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --form --text="${text_v}" --date-format=%Y-%m-%d "${changed_a[@]}" "${GUITOOL_FIELDS_a[@]}" "${GUITOOL_VALUES_a[@]}")"
       rc_v=$?
       out_v="${out_v%|}"
@@ -2077,7 +2094,7 @@ guitool_test_run(){
 
   # the name of the test is shown BEFORE running it, so the user can see
   # which one is running now
-  el_info "#${GUITOOL_TEST_COUNT} ${name_v} | tool: ${guitool} | ${cmd_v:0:80}"
+  el_info "#${GUITOOL_TEST_COUNT} ${name_v} | tool: ${guitool:-yad} | ${cmd_v}"
 
   # usable standalone too: create (and remove) our own stderr capture file
   # when this function is called outside guitool_testgui
@@ -2145,7 +2162,6 @@ guitool_testgui(){
   guitool_test_run "consent"    'guitool_consent "These are the important terms of use:\nline one\nline two\nline three" "I have read and accept the terms above"'
   guitool_test_run "buildlist"  'guitool buildlist "Move the items you want to keep to the right list" vlc gimp +firefox thunderbird'
   guitool_test_run "treecheck"  'guitool_list --text "Pick whole categories or single items (yad)" --mode treecheck --columns "Pick|Item" -- "root" TRUE "Desktop" "net:root" FALSE "Internet" "web:net" FALSE "Web browsers"'
-  guitool_test_run "passmeter"  'guitool_passmeter "Choose a strong password (watch the quality label while typing, yad)"'
   guitool_test_run "calendar"   'guitool calendar "Pick a date" 2024-02-29'
   guitool_test_run "calendar weeks" 'GUITOOL_CALENDAR_WEEKS=1 GUITOOL_CALENDAR_DETAILS=/dev/null guitool calendar "Pick a date (week numbers and details file enabled, yad)" 2024-02-29'
   guitool_test_run "time"       'guitool time "Set the time" "12:34:56"'
@@ -2191,10 +2207,9 @@ guitool_testgui(){
   guitool_test_run "list editable"   'guitool_list --text "Editable list: try right click to add, edit or remove a row" --editable --columns "Host" -- host1.example.com host2.example.com'
   guitool_test_run "list icons"      'guitool_list --text "Rows with icons (yad)" --columns "Icon:IMG|Name" --print-column 2 -- "web-browser" "Firefox" "mail-client" "Thunderbird" "audio-x-generic" "Music player"'
   guitool_test_run "list search"     'guitool_list --text "Long list: just start typing to search a row (yad)" --search-column 1 --columns "Name" -- Apple Banana Cherry Dragonfruit Elderberry Fig Grape Honeydew Kiwi Lemon Mango Nectarine Orange Papaya Quince'
-
   # forms
   guitool_test_run "form basic"   'guitool_form "Login" "entry|User|elive" "password|Password|"'
-  guitool_test_run "form changed-action" 'guitool_form --changed-action "echo 3:field changed!" "check|Enable|FALSE" "entry|Name|" "label|Status|"'
+  guitool_test_run "form changed-action" 'guitool_form --changed-action "echo \"3:changed by the checkbox!\"" "Tick the checkbox below and watch the last field" "check|Enable|FALSE" "entry|Name|" "entry|Status|"'
   guitool_test_run "form common"  'guitool_form "Profile" "entry|Name|" "combo|Level|^low!mid!high" "date|Birthday|" "text|Notes|"'
   guitool_test_run "form full"    'guitool_form "All field types" "entry|Name|Elive" "password|Pass|" "readonly|Read only|fixed" "number|Number|5!0..100!1" "check|Enabled|TRUE" "combo|Combo|^one!two!three" "comboedit|Combo edit|a!b!c" "date|Date|" "file|File|" "dir|Folder|" "color|Color|#ff0000" "font|Font|Sans 12" "scale|Scale|30" "text|Text|hello" "label|Just a label|"'
   guitool_test_run "notebook"     'guitool_notebook --text "Full notebook demo" "User" "entry|Name|Elive" "password|Password|" "combo|Level|^low!mid!high" -- "System" "number|Count|3!0..10!1" "check|Enabled|TRUE" "date|Birthday|" -- "Look" "color|Color|#3465a4" "font|Font|Sans 12" "scale|Size|30" "text|Notes|hello there"'

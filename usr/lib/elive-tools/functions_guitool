@@ -16,6 +16,7 @@
 #   confirm "msg" [word]   (repeated until the word is typed; default "YES")
 #   consent "content" [checkbox label]  (text viewer with "I accept" checkbox)
 #   buildlist "msg" item...   (+item = preselected; dual-list builder)
+#   list "msg" [--column=X ...] [options] cells   (single-select list, guitool_list)
 #   number "msg" [min max default step prec]
 #   file|files|dir|save "title" [start_path] ["Name | *.ext" ...]
 #   color "" [initial]           font "" [initial]          (yad only)
@@ -184,6 +185,7 @@ WIDGETS
   help; it can also be shown alone or filtered with:  guitool list-widgets [filter])
 
 LIST
+  guitool list "msg" [--column=X ...] [options] cells...   (single-selection shortcut)
   guitool_list [--text T] [--mode single|multiple|checklist|radiolist|tree|treecheck]
                [--columns "A|B"] [--print-column N|all] -- cell cell ...
   In checklist/radiolist rows the FIRST cell is TRUE/FALSE (preselected state)
@@ -526,7 +528,10 @@ guitool_prepare(){
 
   if [[ " ${support_v} " == *" ${backend_v} "* ]] && command -v "${bin_v}" >/dev/null 2>&1; then
     # use the requested tool only if its environment is really usable
-    if [[ "${backend_v}" == "dialog" ]]; then
+    # (dry-run never executes the tool, so no display/tty validation is done)
+    if [[ "${GUITOOL_DRY_RUN:-0}" == "1" ]] ; then
+      pick_v="${bin_v}"
+    elif [[ "${backend_v}" == "dialog" ]]; then
       [[ -t 0 || -t 1 || -t 2 ]] && pick_v="${bin_v}"
     elif [[ "${backend_v}" == "gum" ]]; then
       # gum is a plain TUI: it needs a terminal and a tty
@@ -871,7 +876,7 @@ guitool_list(){
   local text_v="" mode_v="single" columns_v="" pcol_v="" ncols_v=0 check_v=0 noitems_v=0
   local limit_v="" tail_v=0 listen_v=0 editable_v=0 rowact_v="" dclick_v="" expanded_v=0
   local rest_v name_v tag_v item_v status_v cell_v n_v rc_v=0 out_v=""
-  local col_a=() opt_a=() row_a=() colplain_a=() data_a=() c_v sc_v=""
+  local col_a=() opt_a=() row_a=() colplain_a=() data_a=() c_v sc_v="" col_v="" cols_last_v=""
   local idspec_v id_v parent_v depth_v support_v="yad zenity dialog"
   local -A depth_map=()
 
@@ -879,7 +884,17 @@ guitool_list(){
     case "${1}" in
       --text)         text_v="${2}"; shift 2 ;;
       --mode)         mode_v="${2}"; shift 2 ;;
-      --columns)      columns_v="${2}"; shift 2 ;;
+      --columns)      columns_v="${2}"; cols_last_v="columns"; shift 2 ;;
+      --column)       col_v="${2}"; shift 2
+                      [[ "${cols_last_v}" == "column" ]] \
+                        && columns_v="${columns_v}|${col_v}" \
+                        || { columns_v="${col_v}" ; cols_last_v="column" ; }
+                      ;;
+      --column=*)     col_v="${1#--column=}"; shift 1
+                      [[ "${cols_last_v}" == "column" ]] \
+                        && columns_v="${columns_v}|${col_v}" \
+                        || { columns_v="${col_v}" ; cols_last_v="column" ; }
+                      ;;
       --print-column) pcol_v="${2}"; shift 2 ;;
       --limit)        limit_v="${2}"; shift 2 ;;
       --tail)         tail_v=1; shift ;;
@@ -2280,7 +2295,7 @@ guitool(){
       third_v="${3:-$(TEXTDOMAIN="elive-tools" eval_gettext "Cancel")}"
       shift $(( $# < 3 ? $# : 3 ))
       ;;
-    entry|password|number|file|dir|save|calendar|scale|text|textfile|textedit|progress|log|countdown|splash|confirm|consent|buildlist) ;;
+    entry|password|number|file|dir|save|calendar|scale|text|textfile|textedit|progress|log|countdown|splash|confirm|consent|buildlist|list) ;;
     time)                       support_v="yad dialog" ;;
     color|files)                support_v="yad zenity" ;;
     font|dnd|icons|print|html)  support_v="yad" ;;
@@ -2311,6 +2326,12 @@ guitool(){
   # buildlist has its own row handling (dual-list builder)
   if [[ "${mode_v}" == "buildlist" ]] ; then
     guitool_buildlist "${msg_v}" "$@"
+    return $?
+  fi
+
+  # list is a shortcut for a single-selection guitool_list call
+  if [[ "${mode_v}" == "list" ]] ; then
+    guitool_list --text "${msg_v}" --mode single "$@"
     return $?
   fi
 
@@ -2563,7 +2584,8 @@ print~Y~guitool print "title" file [TEXT/IMAGE/RAW]~-
 html~-~guitool html "" "URL or HTML content"~elsurf window (0 closed 1 error)
 notification~Y Z~guitool_notification "tooltip" [icon] [cmd] [secs] [menu]~tray icon (click: cmd, right click: menu)
 notify~Y Z D~guitool_notify "title" [body] [icon] [secs] [urgency]~popup bubble (notify-send)
-list~Y Z D G~guitool_list [--text T] [--mode single/multiple/checklist/radiolist/tree/treecheck] [--columns "A|B"] [--print-column N|all] [--limit N|--tail|--listen|--editable|--expanded|--row-action CMD|--dclick-action CMD|--search-column N] -- cells...~one value per line (rows can also be read from stdin; gum: single-column choose modes only)
+list~Y Z D G~guitool_list [--text T] [--mode single/multiple/checklist/radiolist/tree/treecheck] [--columns "A|B"|--column C ...] [--print-column N|all] [--limit N|--tail|--listen|--editable|--expanded|--row-action CMD|--dclick-action CMD|--search-column N] -- cells...~one value per line (rows can also be read from stdin; gum: single-column choose modes only)
+list (simple)~Y Z D G~guitool list "msg" [--column=C ...] [--print-column N] cells...~one value per line (single-selection, same as guitool_list --mode single)
 list (tree)~Y D~guitool_list --mode tree --columns "Item" -- "id[:parent]" "cell" ...~selected id (dialog: treeview)
 list (tree+check)~Y~guitool_list --mode treecheck --columns "Pick|Item" -- "id[:parent]" TRUE "cell" ...~selected values (yad only)
 list (types)~Y~guitool_list --columns "Icon:IMG|Tip:TIP|Bar:BAR" -- ...~yad column types: icons, tooltips, bars

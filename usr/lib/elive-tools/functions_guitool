@@ -50,7 +50,7 @@ GUITOOL_FALLBACK_YAD="${GUITOOL_FALLBACK_YAD:-1}"                 # 1 = warn and
 GUITOOL_WORKINGSTART_WANTED="${GUITOOL_WORKINGSTART_WANTED:-0}"   # 1 = re-show the working dialog after each dialog
 GUITOOL_NO_MARKUP="${GUITOOL_NO_MARKUP:-0}"
 GUITOOL_TIMEOUT="${GUITOOL_TIMEOUT:-}"
-GUITOOL_PULSE_INTERVAL="${GUITOOL_PULSE_INTERVAL:-0.5}"
+GUITOOL_PULSE_INTERVAL="${GUITOOL_PULSE_INTERVAL:-1.0}"
 
 # ---- shims, only when the Elive API is not loaded -----------------------------
 if ! command -v el_info >/dev/null 2>&1; then
@@ -370,15 +370,28 @@ guitool_display_check(){
 #       EXAMPLE:  guitool_ticker "Working..." | yad --progress
 #===============================================================================
 guitool_ticker(){
-  local msg_v="${1}" interval_v="${GUITOOL_PULSE_INTERVAL:-0.5}" n_v=0 phrase_v
+  local msg_v="${1}" interval_v="${GUITOOL_PULSE_INTERVAL:-1.0}" n_v=0 phrase_v
   local phrases_a=()
 
   # the given text first, then the animation phrases (translated)
   phrases_a=( "${msg_v}" )
   phrases_a+=( "$(TEXTDOMAIN="elive-tools" eval_gettext "Working, please wait...")" )
-  phrases_a+=( "$(TEXTDOMAIN="elive-tools" eval_gettext "Almost there...")" )
+  # phrases_a+=( "$(TEXTDOMAIN="elive-tools" eval_gettext "Almost there...")" )
+  phrases_a+=( "$(TEXTDOMAIN="elive-tools" eval_gettext "(-(-_(-_-)_-)-)")" )
   phrases_a+=( "$(TEXTDOMAIN="elive-tools" eval_gettext "Doing some magic...")" )
-  phrases_a+=( "$(TEXTDOMAIN="elive-tools" eval_gettext "Just a moment...")" )
+  # phrases_a+=( "$(TEXTDOMAIN="elive-tools" eval_gettext "Just a moment...")" )
+  phrases_a+=( "$(TEXTDOMAIN="elive-tools" eval_gettext "°º¤ø,¸¸,ø¤º°`°º¤ø,¸,ø¤°º¤ø,¸¸,ø¤º°`°º¤ø,¸")" )
+  phrases_a+=( "$(TEXTDOMAIN="elive-tools" eval_gettext "(-.-)Zzz...")" )
+  phrases_a+=( "$(TEXTDOMAIN="elive-tools" eval_gettext "»-(¯`·.·´¯)-> Elive <-(¯`·.·´¯)-«")" )
+  phrases_a+=( "$(TEXTDOMAIN="elive-tools" eval_gettext "̿' ̿'\̵͇̿̿\з=(◕_◕)=ε/̵͇̿̿/'̿'̿")" )
+  phrases_a+=( "$(TEXTDOMAIN="elive-tools" eval_gettext "(\/)(;,,;)(\/)")" )
+  phrases_a+=( "$(TEXTDOMAIN="elive-tools" eval_gettext "龴ↀ◡ↀ龴")" )
+  phrases_a+=( "$(TEXTDOMAIN="elive-tools" eval_gettext "ˁ˚ᴥ˚ˀ")" )
+  phrases_a+=( "$(TEXTDOMAIN="elive-tools" eval_gettext "¯\_(ツ)_/¯")" )
+  phrases_a+=( "$(TEXTDOMAIN="elive-tools" eval_gettext "٩(͡๏̯͡๏)۶")" )
+  phrases_a+=( "$(TEXTDOMAIN="elive-tools" eval_gettext "(\/)(Ö,,,,Ö)(\/)")" )
+  phrases_a+=( "$(TEXTDOMAIN="elive-tools" eval_gettext "┻━┻︵  \(°□°)/ ︵ ┻━┻")" )
+  phrases_a+=( "$(TEXTDOMAIN="elive-tools" eval_gettext "༼ つ ◕_◕ ༽つ")" )
   phrases_a+=( "$(TEXTDOMAIN="elive-tools" eval_gettext "Processing, please be patient...")" )
 
   while :; do
@@ -551,7 +564,8 @@ guitool_text(){
 #===============================================================================
 guitool_prepare(){
   local feature_v="${1}" support_v="${2:-yad zenity dialog}"
-  local bin_v="${GUITOOL_BACKEND:-${guitool%% *}}" backend_v pick_v="" tool_v version_v gui_ok_v="" center_v="${GUITOOL_CENTER:-1}" opt_v
+  local bin_v="${GUITOOL_BACKEND:-${guitool:-yad}}" backend_v pick_v="" tool_v version_v gui_ok_v="" center_v="${GUITOOL_CENTER:-1}" opt_v
+  bin_v="${bin_v%% *}"
   local extra_a=()
 
   # default frontend, decided at every call: graphical when there is a real

@@ -152,6 +152,11 @@ CALL
     guitool --width=800 --height=400 --title="T" --timeout=20 info "msg"
     guitool --window-icon=/path/icon.png --no-center info "msg"
     guitool --ok-label="Select" --cancel-label="Ignore" question "msg"
+  The question modes (question, yesnoquestion, rebootwanted,
+  yesnoquestioninv, yesnoquestioninvbutcontinue) also accept optional
+  positional button labels after the message:
+    guitool question "msg" "Left label" "Right label"
+  (same effect as --cancel-label / --ok-label)
   Both arguments and GUITOOL_* variables are available; arguments are
   preferred, and if a GUITOOL_* variable is set it overrides the argument.
   Messages accept Pango markup (<b>..</b>); the dialog backend strips it.
@@ -2204,23 +2209,24 @@ guitool(){
     warning)        kind_v="warning"; right_v="$(TEXTDOMAIN="elive-tools" eval_gettext "OK")"; details_v="${1:-}" ;;
     question|yesnoquestion)
       kind_v="question"; positive_v="right"
-      left_v="$(TEXTDOMAIN="elive-tools" eval_gettext "No")"
-      right_v="$(TEXTDOMAIN="elive-tools" eval_gettext "Yes")"
+      # optional positional button labels after the message (old API)
+      left_v="${1:-$(TEXTDOMAIN="elive-tools" eval_gettext "No")}"
+      right_v="${2:-$(TEXTDOMAIN="elive-tools" eval_gettext "Yes")}"
       ;;
     rebootwanted)
       kind_v="question"; positive_v="right"
-      left_v="$(TEXTDOMAIN="elive-tools" eval_gettext "Just continue")"
-      right_v="$(TEXTDOMAIN="elive-tools" eval_gettext "Reboot")"
+      left_v="${1:-$(TEXTDOMAIN="elive-tools" eval_gettext "Just continue")}"
+      right_v="${2:-$(TEXTDOMAIN="elive-tools" eval_gettext "Reboot")}"
       ;;
     yesnoquestioninv)
       kind_v="question"; positive_v="left"
-      left_v="$(TEXTDOMAIN="elive-tools" eval_gettext "Yes, do that")"
-      right_v="$(TEXTDOMAIN="elive-tools" eval_gettext "No")"
+      left_v="${1:-$(TEXTDOMAIN="elive-tools" eval_gettext "Yes, do that")}"
+      right_v="${2:-$(TEXTDOMAIN="elive-tools" eval_gettext "No")}"
       ;;
     yesnoquestioninvbutcontinue)
       kind_v="question"; positive_v="left"
-      left_v="$(TEXTDOMAIN="elive-tools" eval_gettext "Yes, do that")"
-      right_v="$(TEXTDOMAIN="elive-tools" eval_gettext "No, continue")"
+      left_v="${1:-$(TEXTDOMAIN="elive-tools" eval_gettext "Yes, do that")}"
+      right_v="${2:-$(TEXTDOMAIN="elive-tools" eval_gettext "No, continue")}"
       ;;
     question3)
       # three buttons: rc 0 = 1st (default "Yes"), 1 = 2nd ("No"), 2 = 3rd/cancel/Esc

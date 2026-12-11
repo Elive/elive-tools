@@ -91,6 +91,18 @@ if ! command -v el_dependencies_install >/dev/null 2>&1; then
   el_dependencies_install(){ el_error "missing dependency: ${1}"; return 1; }
 fi
 
+#--- dry-run mode (GUITOOL_DRY_RUN=1) ------------------------------------------
+# guitool_run: run a backend command, or only print it when GUITOOL_DRY_RUN=1
+# (no GUI/TUI widget is launched, the return code is always 0 and stdout
+# stays empty: the DRY-RUN line goes to stderr, so captured results are clean)
+guitool_run(){
+  if [[ "${GUITOOL_DRY_RUN:-0}" == "1" ]]; then
+    { printf 'DRY-RUN:'; printf " %q" "$@"; echo; } >&2
+    return 0
+  fi
+  "$@"
+}
+
 #
 # set the default frontend
 #
@@ -245,7 +257,8 @@ MULTIPROGRESS (yad only)
 ENVIRONMENT VARIABLES (short reference; prefer CLI arguments when available)
   When set, GUITOOL_* variables override matching CLI arguments:
   General:  GUITOOL_TITLE (Elive), GUITOOL_ICON, GUITOOL_BORDERS (yad, 15),
-            GUITOOL_FALLBACK_YAD (1|0), GUITOOL_NO_MARKUP (1),
+            GUITOOL_FALLBACK_YAD (1|0), GUITOOL_DRY_RUN (0|1, 1 = print the
+            backend commands instead of running them), GUITOOL_NO_MARKUP (1),
             GUITOOL_WORKINGSTART_WANTED (1), GUITOOL_TIMEOUT (secs, yad:
             auto-close with a countdown bar, bottom by default),
             GUITOOL_TIMEOUT_INDICATOR (yad: top|bottom|left|right),
@@ -650,7 +663,7 @@ guitool_prepare(){
 #       EXAMPLE:  guitool_message question "Sure?" "No" "Yes"
 #===============================================================================
 guitool_message(){
-  local kind_v="${1}" text_v="${2}" left_v="${3}" right_v="${4}" third_v="${5}" details_v="${6}" image_v rc_v=0
+  local kind_v="${1}" text_v="${2}" left_v="${3}" right_v="${4}" third_v="${5}" details_v="${6}" positive_v="${7:-right}" image_v rc_v=0
   local btn_a=() opt_a=() exp_a=() tmp_f=""
 
   [[ -z "${right_v}" ]] && right_v="$(TEXTDOMAIN="elive-tools" eval_gettext "OK")"
@@ -683,23 +696,25 @@ guitool_message(){
     yad)
       if [[ -n "${third_v}" ]] ; then
         # three buttons, left to right: $3 = 0, $4 = 1, $5 (cancel) = 2
-        "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --image="${image_v}" --text="${text_v}" \
+        guitool_run "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --image="${image_v}" --text="${text_v}" \
           --button="${left_v}:0" --button="${right_v}:1" --button="${third_v}:2" "${exp_a[@]}"
         rc_v=$?
+        [[ -n "${tmp_f}" ]] && rm -f "${tmp_f}"
         case "${rc_v}" in 0) return 0 ;; 1) return 1 ;; *) return 2 ;; esac
       fi
       [[ -n "${left_v}" ]] && btn_a=( --button="${left_v}:1" )
-      "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --image="${image_v}" --text="${text_v}" "${btn_a[@]}" --button="${right_v}:0" "${exp_a[@]}"
+      guitool_run "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --image="${image_v}" --text="${text_v}" "${btn_a[@]}" --button="${right_v}:0" "${exp_a[@]}"
       rc_v=$?
+      [[ -n "${tmp_f}" ]] && rm -f "${tmp_f}"
       case "${rc_v}" in 0) return 0 ;; 1) return 1 ;; *) return 2 ;; esac
       ;;
     zenity)
       if [[ -n "${third_v}" ]] ; then
         # zenity has only two buttons: chain two questions to tell the three apart
-        "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --question --text="${text_v}" \
+        guitool_run "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --question --text="${text_v}" \
           --ok-label="${left_v}" --cancel-label="${right_v} / ${third_v}" 2>/dev/null
         [[ $? -eq 0 ]] && return 0
-        "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --question --text="${text_v}" \
+        guitool_run "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --question --text="${text_v}" \
           --ok-label="${right_v}" --cancel-label="${third_v}" 2>/dev/null
         case "$?" in 0) return 1 ;; *) return 2 ;; esac
       fi
@@ -708,38 +723,43 @@ guitool_message(){
       else
         opt_a=( "--${kind_v}" )
       fi
-      "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" "${opt_a[@]}" --text="${text_v}" --ok-label="${right_v}"
+      guitool_run "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" "${opt_a[@]}" --text="${text_v}" --ok-label="${right_v}"
       rc_v=$?
       case "${rc_v}" in 0) return 0 ;; 1) return 1 ;; *) return 2 ;; esac
       ;;
     gum)
       # basic TUI: gum confirm is the only blocking question widget
       local gum_to_a=()
-      [[ -n "${GUITOOL_TIMEOUT}" && "${GUITOOL_TIMEOUT}" != *[!0-9]* ]] && gum_to_a+=( --timeout="${GUITOOL_TIMEOUT}" )
+      # gum --timeout wants a Go duration ("20s"), a bare integer fails to parse
+      [[ -n "${GUITOOL_TIMEOUT}" && "${GUITOOL_TIMEOUT}" != *[!0-9]* ]] && gum_to_a+=( --timeout="${GUITOOL_TIMEOUT}s" )
+      # --default (affirmative) only when the positive answer is the default:
+      # the *inv* modes default to No (the safe, negative answer)
+      local gum_def_a=()
+      [[ "${positive_v}" != "left" ]] && gum_def_a+=( --default )
       if [[ -z "${left_v}" ]] ; then
         # plain message: no dedicated widget, wait on a confirm with two "OK"
-        "${GUITOOL_BIN}" confirm --default "${gum_to_a[@]}" --affirmative="OK" --negative="OK" "${text_v}" 2>/dev/null
+        guitool_run "${GUITOOL_BIN}" confirm "${gum_def_a[@]}" "${gum_to_a[@]}" --affirmative="OK" --negative="OK" "${text_v}" 2>/dev/null
         rc_v=$?
         [[ ${rc_v} -eq 0 || ${rc_v} -eq 1 ]] && return 0 || return 2
       fi
-      "${GUITOOL_BIN}" confirm --default "${gum_to_a[@]}" --affirmative="${right_v}" --negative="${left_v}" "${text_v}" 2>/dev/null
+      guitool_run "${GUITOOL_BIN}" confirm "${gum_def_a[@]}" "${gum_to_a[@]}" --affirmative="${right_v}" --negative="${left_v}" "${text_v}" 2>/dev/null
       rc_v=$?
       case "${rc_v}" in 0) return 0 ;; 1) return 1 ;; *) return 2 ;; esac
       ;;
     dialog)
       if [[ -z "${left_v}" ]]; then
-        "${GUITOOL_CMD_a[@]}" --ok-label "${right_v}" --msgbox "${text_v}" 0 0
+        guitool_run "${GUITOOL_CMD_a[@]}" --ok-label "${right_v}" --msgbox "${text_v}" 0 0
         rc_v=$?
         [[ ${rc_v} -eq 0 ]] && return 0 || return 2
       fi
       if [[ -n "${third_v}" ]] ; then
-        "${GUITOOL_CMD_a[@]}" --yes-label "${left_v}" --no-label "${right_v}" \
+        guitool_run "${GUITOOL_CMD_a[@]}" --yes-label "${left_v}" --no-label "${right_v}" \
           --extra-button --extra-label "${third_v}" --yesno "${text_v}" 0 0
         rc_v=$?
         case "${rc_v}" in 0) return 0 ;; 1) return 1 ;; 3) return 2 ;; *) return 2 ;; esac
       fi
       # dialog puts "yes" on the left: swap labels so the positive/default is the right one
-      "${GUITOOL_CMD_a[@]}" --yes-label "${left_v}" --no-label "${right_v}" --default-button no --yesno "${text_v}" 0 0
+      guitool_run "${GUITOOL_CMD_a[@]}" --yes-label "${left_v}" --no-label "${right_v}" --default-button no --yesno "${text_v}" 0 0
       rc_v=$?
       case "${rc_v}" in 0) return 1 ;; 1) return 0 ;; *) return 2 ;; esac
       ;;
@@ -785,7 +805,7 @@ guitool_working(){
       GUITOOL_WORKING_MSG="${msg_v}"
 
       if [[ "${GUITOOL_BACKEND}" == "dialog" ]]; then
-        "${GUITOOL_CMD_a[@]}" --infobox "$(guitool_text "${msg_v}")" 0 0 >/dev/null
+        guitool_run "${GUITOOL_CMD_a[@]}" --infobox "$(guitool_text "${msg_v}")" 0 0 >/dev/null
         return 0
       fi
       [[ "${DISPLAY}" == localhost:10* ]] && return 0
@@ -811,6 +831,10 @@ guitool_working(){
       # the feeder keeps sending switching texts: this animates the bar (and
       # feeds the data yad needs before it starts to move it)
       rm -f "${pid_f}"
+      if [[ "${GUITOOL_DRY_RUN:-0}" == "1" ]]; then
+        guitool_run "${GUITOOL_CMD_a[@]}" "${opt_a[@]}"
+        return 0
+      fi
       (
         (
           guitool_ticker "${msg_v}" | sh -c 'echo $$ >"${0}"; exec "$@"' "${pid_f}" "${GUITOOL_CMD_a[@]}" "${opt_a[@]}"
@@ -936,9 +960,9 @@ guitool_list(){
             data_a+=( "${1}" ); shift
           done
         done
-        out_v="$("${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --list "${opt_a[@]}" --text="${text_v}" "${col_a[@]}" --print-column="${pcol_v}" --separator='|' "${data_a[@]}")"
+        out_v="$(guitool_run "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --list "${opt_a[@]}" --text="${text_v}" "${col_a[@]}" --print-column="${pcol_v}" --separator='|' "${data_a[@]}")"
       else
-        out_v="$("${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --list --text="${text_v}" "${opt_a[@]}" "${col_a[@]}" --print-column="${pcol_v}" --separator='|' "${@}")"
+        out_v="$(guitool_run "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --list --text="${text_v}" "${opt_a[@]}" "${col_a[@]}" --print-column="${pcol_v}" --separator='|' "${@}")"
       fi
       rc_v=$?
       out_v="$(printf '%s\n' "${out_v}" | sed 's/|$//')"
@@ -946,7 +970,7 @@ guitool_list(){
     zenity)
       case "${mode_v}" in multiple) opt_a=( --multiple ) ;; checklist) opt_a=( --checklist ) ;; radiolist) opt_a=( --radiolist ) ;; esac
       [[ "${pcol_v}" == "all" ]] && pcol_v="ALL"
-      out_v="$("${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --list --text="${text_v}" "${opt_a[@]}" "${colplain_a[@]}" --print-column="${pcol_v}" --separator=$'\n' "${@}")"
+      out_v="$(guitool_run "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --list --text="${text_v}" "${opt_a[@]}" "${colplain_a[@]}" --print-column="${pcol_v}" --separator=$'\n' "${@}")"
       rc_v=$?
       ;;
     gum)
@@ -962,8 +986,8 @@ guitool_list(){
         gum_a+=( "${@}" )
       fi
       case "${mode_v}" in
-        single|radiolist)   out_v="$("${GUITOOL_BIN}" choose --header="${text_v}" --limit=1 "${gum_a[@]}")" ;;
-        multiple|checklist) out_v="$("${GUITOOL_BIN}" choose --header="${text_v}" --no-limit "${gum_a[@]}")" ;;
+        single|radiolist)   out_v="$(guitool_run "${GUITOOL_BIN}" choose --header="${text_v}" --limit=1 "${gum_a[@]}")" ;;
+        multiple|checklist) out_v="$(guitool_run "${GUITOOL_BIN}" choose --header="${text_v}" --no-limit "${gum_a[@]}")" ;;
       esac
       rc_v=$?
       ;;
@@ -1019,7 +1043,7 @@ guitool_list(){
         [[ "${mode_v}" == "single" ]] || row_a+=( "${status_v}" )
       done
       fi
-      out_v="$("${GUITOOL_CMD_a[@]}" "${opt_a[@]}" "${text_v}" 0 0 0 "${row_a[@]}")"
+      out_v="$(guitool_run "${GUITOOL_CMD_a[@]}" "${opt_a[@]}" "${text_v}" 0 0 0 "${row_a[@]}")"
       rc_v=$?
       ;;
   esac
@@ -1153,16 +1177,16 @@ guitool_form(){
         [[ "${changed_v}" != "@"* ]] && changed_v="@${changed_v}"
         changed_a+=( --changed-action="${changed_v}" )
       fi
-      out_v="$("${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --form --text="${text_v}" --date-format=%Y-%m-%d "${changed_a[@]}" "${GUITOOL_FIELDS_a[@]}" "${GUITOOL_VALUES_a[@]}")"
+      out_v="$(guitool_run "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --form --text="${text_v}" --date-format=%Y-%m-%d "${changed_a[@]}" "${GUITOOL_FIELDS_a[@]}" "${GUITOOL_VALUES_a[@]}")"
       rc_v=$?
       out_v="${out_v%|}"
       ;;
     zenity)
-      out_v="$("${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --forms --text="${text_v}" --forms-date-format=%Y-%m-%d --separator='|' "${GUITOOL_FIELDS_a[@]}")"
+      out_v="$(guitool_run "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --forms --text="${text_v}" --forms-date-format=%Y-%m-%d --separator='|' "${GUITOOL_FIELDS_a[@]}")"
       rc_v=$?
       ;;
     dialog)
-      out_v="$("${GUITOOL_CMD_a[@]}" --mixedform "${text_v}" 0 0 "${#}" "${GUITOOL_FIELDS_a[@]}")"
+      out_v="$(guitool_run "${GUITOOL_CMD_a[@]}" --mixedform "${text_v}" 0 0 "${#}" "${GUITOOL_FIELDS_a[@]}")"
       rc_v=$?
       out_v="$(printf '%s' "${out_v}" | tr '\n' '|')"
       out_v="${out_v%|}"
@@ -1205,7 +1229,7 @@ guitool_notebook(){
       [[ -z "${tab_v}" ]] && continue
       tabnum_v=$(( tabnum_v + 1 ))
       guitool_fields_build "${spec_a[@]}" || continue
-      "${GUITOOL_BIN}" --plug="${key_v}" --tabnum="${tabnum_v}" --borders=10 --form --date-format=%Y-%m-%d \
+      guitool_run "${GUITOOL_BIN}" --plug="${key_v}" --tabnum="${tabnum_v}" --borders=10 --form --date-format=%Y-%m-%d \
         "${GUITOOL_FIELDS_a[@]}" "${GUITOOL_VALUES_a[@]}" >"${dir_v}/${tabnum_v}" 2>/dev/null &
       pids_a+=( $! )
       tabs_a+=( --tab="${tab_v}" )
@@ -1227,9 +1251,9 @@ guitool_notebook(){
   [[ -n "${text_v}" ]] && text_a=( --text="$(guitool_text "${text_v}")" )
 
   if [[ ${paned_v} -eq 1 ]]; then
-    "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --paned --key="${key_v}" --orient=horizontal "${text_a[@]}"
+    guitool_run "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --paned --key="${key_v}" --orient=horizontal "${text_a[@]}"
   else
-    "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --notebook --key="${key_v}" "${tabs_a[@]}" "${text_a[@]}"
+    guitool_run "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --notebook --key="${key_v}" "${tabs_a[@]}" "${text_a[@]}"
   fi
   rc_v=$?
 
@@ -1337,13 +1361,13 @@ guitool_wizard(){
         btn_a=( --button="$(TEXTDOMAIN="elive-tools" eval_gettext "Cancel"):1" )
         (( s_v > 0 )) && btn_a=( --button="$(TEXTDOMAIN="elive-tools" eval_gettext "Back"):2" "${btn_a[@]}" )
         btn_a+=( --button="${next_v}:0" )
-        out_v="$("${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --form --text="${line_v}" \
+        out_v="$(guitool_run "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --form --text="${line_v}" \
                   --date-format=%Y-%m-%d "${btn_a[@]}" "${GUITOOL_FIELDS_a[@]}" "${GUITOOL_VALUES_a[@]}")"
         rc_v=$?
         out_v="${out_v%|}"
         ;;
       dialog)
-        out_v="$("${GUITOOL_CMD_a[@]}" --extra-button \
+        out_v="$(guitool_run "${GUITOOL_CMD_a[@]}" --extra-button \
                    --extra-label="$(TEXTDOMAIN="elive-tools" eval_gettext "Back")" \
                    --mixedform "${line_v}" 0 0 "${nf_v}" "${GUITOOL_FIELDS_a[@]}")"
         rc_v=$?
@@ -1413,7 +1437,7 @@ guitool_multiprogress(){
   guitool_size_get msg
   for bar_v in "${@}"; do bar_a+=( --bar="${bar_v}:NORM" ); done
 
-  "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --multi-progress --text="$(guitool_text "${text_v}")" --auto-close "${bar_a[@]}"
+  guitool_run "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --multi-progress --text="$(guitool_text "${text_v}")" --auto-close "${bar_a[@]}"
   rc_v=$?
 
   return $(( rc_v == 0 ? 0 : 1 ))
@@ -1454,8 +1478,12 @@ guitool_notification(){
   if [[ -n "${secs_v}" ]]; then
     # fully in background: the caller continues immediately and the icon is
     # removed by its own watchdog after the given seconds
+    if [[ "${GUITOOL_DRY_RUN:-0}" == "1" ]]; then
+      guitool_run "${GUITOOL_CMD_a[@]}" "${opt_a[@]}"
+      return 0
+    fi
     (
-      "${GUITOOL_CMD_a[@]}" "${opt_a[@]}" >/dev/null 2>&1 </dev/null &
+      guitool_run "${GUITOOL_CMD_a[@]}" "${opt_a[@]}" >/dev/null 2>&1 </dev/null &
       pid_v=$!
       sleep "${secs_v}"
       kill "${pid_v}" 2>/dev/null
@@ -1463,7 +1491,7 @@ guitool_notification(){
       kill -9 "${pid_v}" 2>/dev/null
     ) >/dev/null 2>&1 </dev/null &
   else
-    "${GUITOOL_CMD_a[@]}" "${opt_a[@]}"
+    guitool_run "${GUITOOL_CMD_a[@]}" "${opt_a[@]}"
   fi
 
   return 0
@@ -1543,11 +1571,11 @@ guitool_consent(){
         img_a=( --image="gtk-dialog-warning" )
       fi
       while : ; do
-        out_v="$("${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" "${img_a[@]}" --form \
+        out_v="$(guitool_run "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" "${img_a[@]}" --form \
                    --text="${content_v}" --field="${check_v}":CHK "FALSE")"
         rc_v=$?
         [[ ${rc_v} -ne 0 ]] && return 1                  # cancelled
-        [[ "${out_v%%|*}" == "TRUE" ]] && return 0       # accepted
+        [[ "${GUITOOL_DRY_RUN:-0}" == "1" || "${out_v%%|*}" == "TRUE" ]] && return 0  # accepted
         el_warning "${warn_v}"
         LC_ALL=C sleep 0.3
       done
@@ -1557,7 +1585,7 @@ guitool_consent(){
       tmp_f="$(mktemp)" || return 1
       printf '%s\n' "${content_v}" >"${tmp_f}"
       while : ; do
-        "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --text-info --filename="${tmp_f}" \
+        guitool_run "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --text-info --filename="${tmp_f}" \
           --checkbox="${check_v}"
         rc_v=$?
         [[ ${rc_v} -eq 0 ]] && break
@@ -1573,8 +1601,8 @@ guitool_consent(){
       tmp_f="$(mktemp)" || return 1
       printf '%s\n' "${content_v}" >"${tmp_f}"
       while : ; do
-        "${GUITOOL_CMD_a[@]}" --textbox "${tmp_f}" 0 0
-        "${GUITOOL_CMD_a[@]}" --yesno "${check_v}" 0 0
+        guitool_run "${GUITOOL_CMD_a[@]}" --textbox "${tmp_f}" 0 0
+        guitool_run "${GUITOOL_CMD_a[@]}" --yesno "${check_v}" 0 0
         rc_v=$?
         case ${rc_v} in
           0) rm -f "${tmp_f}" ; return 0 ;;
@@ -1620,7 +1648,7 @@ guitool_buildlist(){
         if [[ "${item_v}" == "+"* ]] ; then item_v="${item_v#+}" ; sel_v="on" ; fi
         row_a+=( "${item_v}" "${item_v}" "${sel_v}" )
       done
-      out_v="$("${GUITOOL_CMD_a[@]}" --separate-output --reorder \
+      out_v="$(guitool_run "${GUITOOL_CMD_a[@]}" --separate-output --reorder \
                  --buildlist "${text_v}" 0 0 0 "${row_a[@]}")"
       rc_v=$?
       ;;
@@ -1634,7 +1662,7 @@ guitool_buildlist(){
         if [[ "${item_v}" == "+"* ]] ; then item_v="${item_v#+}" ; sel_v="TRUE" ; fi
         opt_a+=( "${sel_v}" "${item_v}" )
       done
-      out_v="$("${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" "${opt_a[@]}")"
+      out_v="$(guitool_run "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" "${opt_a[@]}")"
       rc_v=$?
       out_v="$(printf '%s\n' "${out_v}" | sed 's/|$//')"
       ;;
@@ -1646,7 +1674,7 @@ guitool_buildlist(){
         if [[ "${item_v}" == "+"* ]] ; then item_v="${item_v#+}" ; else sel_v="FALSE" ; fi
         opt_a+=( "${sel_v}" "${item_v}" )
       done
-      out_v="$("${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" "${opt_a[@]}")"
+      out_v="$(guitool_run "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" "${opt_a[@]}")"
       rc_v=$?
       ;;
   esac
@@ -1824,23 +1852,23 @@ guitool_dialog(){
         shift
         case "${GUITOOL_BACKEND}" in
           yad)
-            out_v="$("${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --entry --text="${msg_v}" \
+            out_v="$(guitool_run "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --entry --text="${msg_v}" \
                       --entry-text="${def_v}" --completion "${@}")"
             rc_v=$?
             ;;
           zenity)
-            out_v="$(printf '%s\n' "${@}" | "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --entry \
+            out_v="$(printf '%s\n' "${@}" | guitool_run "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --entry \
                       --text="${msg_v}" --entry-text="${def_v}" --completion)"
             rc_v=$?
             ;;
           dialog)
             el_warning "guitool: entry completion is not implemented in dialog"
-            out_v="$("${GUITOOL_CMD_a[@]}" --inputbox "${msg_v}" 0 0 "${def_v}")"
+            out_v="$(guitool_run "${GUITOOL_CMD_a[@]}" --inputbox "${msg_v}" 0 0 "${def_v}")"
             rc_v=$?
             ;;
           gum)
             el_warning "guitool: entry completion is not implemented in gum"
-            out_v="$("${GUITOOL_BIN}" input --header="${msg_v}" --value="${def_v}" --char-limit=0)"
+            out_v="$(guitool_run "${GUITOOL_BIN}" input --header="${msg_v}" --value="${def_v}" --char-limit=-1)"
             rc_v=$?
             ;;
         esac
@@ -1848,17 +1876,17 @@ guitool_dialog(){
         case "${GUITOOL_BACKEND}" in
           gum)
             [[ "${mode_v}" == "password" ]] && opt_a=( --password )
-            out_v="$("${GUITOOL_BIN}" input --header="${msg_v}" --value="${1:-}" --char-limit=0 "${opt_a[@]}")"
+            out_v="$(guitool_run "${GUITOOL_BIN}" input --header="${msg_v}" --value="${1:-}" --char-limit=-1 "${opt_a[@]}")"
             rc_v=$?
             ;;
           dialog)
             [[ "${mode_v}" == "password" ]] && opt_a=( --insecure --passwordbox ) || opt_a=( --inputbox )
-            out_v="$("${GUITOOL_CMD_a[@]}" "${opt_a[@]}" "${msg_v}" 0 0 "${1:-}")"
+            out_v="$(guitool_run "${GUITOOL_CMD_a[@]}" "${opt_a[@]}" "${msg_v}" 0 0 "${1:-}")"
             rc_v=$?
             ;;
           *)
             [[ "${mode_v}" == "password" ]] && opt_a=( --hide-text )
-            out_v="$("${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --entry --text="${msg_v}" --entry-text="${1:-}" "${opt_a[@]}")"
+            out_v="$(guitool_run "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --entry --text="${msg_v}" --entry-text="${1:-}" "${opt_a[@]}")"
             rc_v=$?
             ;;
         esac
@@ -1875,7 +1903,7 @@ guitool_dialog(){
                     "$( printf "$( TEXTDOMAIN="elive-tools" eval_gettext "Type %s to confirm:" )" "${word_v}" )" )" )"
         rc_v=$?
         [[ ${rc_v} -ne 0 ]] && break
-        [[ "${out_v}" == "${word_v}" ]] && break
+        [[ "${GUITOOL_DRY_RUN:-0}" == "1" || "${out_v}" == "${word_v}" ]] && break
         el_warning "$( printf "$( TEXTDOMAIN="elive-tools" eval_gettext "Confirmation word does not match '%s'" )" "${word_v}" )"
       done
       ;;
@@ -1885,17 +1913,17 @@ guitool_dialog(){
       a1_v="${1:-0}"; a2_v="${2:-100}"; a3_v="${3:-${a1_v}}"; a4_v="${4:-1}"; a5_v="${5:-0}"
       case "${GUITOOL_BACKEND}" in
         yad)
-          out_v="$("${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --entry --numeric \
+          out_v="$(guitool_run "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --entry --numeric \
                     "${a1_v}" "${a2_v}" "${a4_v}" "${a5_v}" --entry-text="${a3_v}")"
           rc_v=$?
           ;;
         zenity)
-          out_v="$("${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --scale --text="${msg_v}" \
+          out_v="$(guitool_run "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --scale --text="${msg_v}" \
                     --min-value="${a1_v}" --max-value="${a2_v}" --value="${a3_v}" --step="${a4_v}")"
           rc_v=$?
           ;;
         dialog)
-          out_v="$("${GUITOOL_CMD_a[@]}" --rangebox "${msg_v}" 0 0 "${a1_v}" "${a2_v}" "${a3_v}")"
+          out_v="$(guitool_run "${GUITOOL_CMD_a[@]}" --rangebox "${msg_v}" 0 0 "${a1_v}" "${a2_v}" "${a3_v}")"
           rc_v=$?
           ;;
       esac
@@ -1906,11 +1934,11 @@ guitool_dialog(){
       shift $(( $# < 1 ? $# : 1 ))
       if [[ "${GUITOOL_BACKEND}" == "dialog" ]]; then
         [[ "${mode_v}" == "dir" ]] && opt_a=( --dselect ) || opt_a=( --fselect )
-        out_v="$("${GUITOOL_CMD_a[@]}" "${opt_a[@]}" "${start_v:-${PWD}/}" 14 70)"
+        out_v="$(guitool_run "${GUITOOL_CMD_a[@]}" "${opt_a[@]}" "${start_v:-${PWD}/}" 14 70)"
         rc_v=$?
       elif [[ "${GUITOOL_BACKEND}" == "gum" ]]; then
         [[ "${mode_v}" == "dir" ]] && opt_a=( --directory ) || opt_a=( --file )
-        out_v="$("${GUITOOL_BIN}" file "${start_v:-${PWD}/}" "${opt_a[@]}")"
+        out_v="$(guitool_run "${GUITOOL_BIN}" file "${start_v:-${PWD}/}" "${opt_a[@]}")"
         rc_v=$?
       else
         [[ "${GUITOOL_BACKEND}" == "yad" ]] && opt_a=( --file ) || opt_a=( --file-selection )
@@ -1926,7 +1954,7 @@ guitool_dialog(){
           [[ "${GUITOOL_FILE_PREVIEW}" == "1" ]] && opt_a+=( --large-preview )
           [[ "${GUITOOL_FILE_QUOTED}" == "1" ]] && opt_a+=( --quoted-output )
         fi
-        out_v="$("${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" "${opt_a[@]}")"
+        out_v="$(guitool_run "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" "${opt_a[@]}")"
         rc_v=$?
       fi
       ;;
@@ -1941,7 +1969,7 @@ guitool_dialog(){
         opt_a=( --color-selection )
         [[ -n "${1}" ]] && opt_a+=( --color="${1}" )
       fi
-      out_v="$("${GUITOOL_CMD_a[@]}" "${opt_a[@]}")"
+      out_v="$(guitool_run "${GUITOOL_CMD_a[@]}" "${opt_a[@]}")"
       rc_v=$?
       if [[ "${GUITOOL_BACKEND}" == "zenity" && ${rc_v} -eq 0 && -n "${out_v}" ]]; then
         nums_v="${out_v//[!0-9,]/}"                       # rgb(52,101,164) -> 52,101,164
@@ -1953,7 +1981,7 @@ guitool_dialog(){
 
     font)
       [[ -n "${1}" ]] && opt_a=( --fontname="${1}" )
-      out_v="$("${GUITOOL_CMD_a[@]}" --font "${opt_a[@]}")"
+      out_v="$(guitool_run "${GUITOOL_CMD_a[@]}" --font "${opt_a[@]}")"
       rc_v=$?
       ;;
 
@@ -1962,12 +1990,12 @@ guitool_dialog(){
       y_v="${a1_v%%-*}"; a2_v="${a1_v#*-}"
       m_v=$(( 10#${a2_v%%-*} )); d_v=$(( 10#${a2_v#*-} ))
       if [[ "${GUITOOL_BACKEND}" == "dialog" ]]; then
-        out_v="$("${GUITOOL_CMD_a[@]}" --date-format "%Y-%m-%d" --calendar "${msg_v}" 0 0 "${d_v}" "${m_v}" "${y_v}")"
+        out_v="$(guitool_run "${GUITOOL_CMD_a[@]}" --date-format "%Y-%m-%d" --calendar "${msg_v}" 0 0 "${d_v}" "${m_v}" "${y_v}")"
       else
         opt_a=()
         [[ "${GUITOOL_CALENDAR_WEEKS}" == "1" ]] && opt_a+=( --show-weeks )
         [[ -n "${GUITOOL_CALENDAR_DETAILS}" ]] && opt_a+=( --details="${GUITOOL_CALENDAR_DETAILS}" )
-        out_v="$("${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --calendar --text="${msg_v}" "${opt_a[@]}" --day="${d_v}" --month="${m_v}" --year="${y_v}" --date-format=%Y-%m-%d)"
+        out_v="$(guitool_run "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --calendar --text="${msg_v}" "${opt_a[@]}" --day="${d_v}" --month="${m_v}" --year="${y_v}" --date-format=%Y-%m-%d)"
       fi
       rc_v=$?
       ;;
@@ -1978,9 +2006,9 @@ guitool_dialog(){
       hh_v="${a1_v%%:*}"; a2_v="${a1_v#*:}"
       mm_v="${a2_v%%:*}"; ss_v="${a2_v#*:}"
       if [[ "${GUITOOL_BACKEND}" == "dialog" ]]; then
-        out_v="$("${GUITOOL_CMD_a[@]}" --timebox "${msg_v}" 0 0 "${hh_v}" "${mm_v}" "${ss_v}")"
+        out_v="$(guitool_run "${GUITOOL_CMD_a[@]}" --timebox "${msg_v}" 0 0 "${hh_v}" "${mm_v}" "${ss_v}")"
       else
-        out_v="$("${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --form --text="${msg_v}" \
+        out_v="$(guitool_run "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --form --text="${msg_v}" \
                   --field="$(TEXTDOMAIN="elive-tools" eval_gettext "Hours"):NUM" "${hh_v}!0..23!1" \
                   --field="$(TEXTDOMAIN="elive-tools" eval_gettext "Minutes"):NUM" "${mm_v}!0..59!1" \
                   --field="$(TEXTDOMAIN="elive-tools" eval_gettext "Seconds"):NUM" "${ss_v}!0..59!1")"
@@ -1993,9 +2021,9 @@ guitool_dialog(){
     scale)
       a1_v="${1:-0}"; a2_v="${2:-100}"; a3_v="${3:-50}"; a4_v="${4:-1}"
       if [[ "${GUITOOL_BACKEND}" == "dialog" ]]; then
-        out_v="$("${GUITOOL_CMD_a[@]}" --rangebox "${msg_v}" 0 0 "${a1_v}" "${a2_v}" "${a3_v}")"
+        out_v="$(guitool_run "${GUITOOL_CMD_a[@]}" --rangebox "${msg_v}" 0 0 "${a1_v}" "${a2_v}" "${a3_v}")"
       else
-        out_v="$("${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --scale --text="${msg_v}" --min-value="${a1_v}" --max-value="${a2_v}" --value="${a3_v}" --step="${a4_v}")"
+        out_v="$(guitool_run "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --scale --text="${msg_v}" --min-value="${a1_v}" --max-value="${a2_v}" --value="${a3_v}" --step="${a4_v}")"
       fi
       rc_v=$?
       ;;
@@ -2013,12 +2041,12 @@ guitool_dialog(){
       fi
       if [[ "${GUITOOL_BACKEND}" == "dialog" ]]; then
         [[ "${mode_v}" == "textedit" ]] && opt_a=( --editbox ) || opt_a=( --textbox )
-        out_v="$("${GUITOOL_CMD_a[@]}" "${opt_a[@]}" "${file_v}" 0 0)"
+        out_v="$(guitool_run "${GUITOOL_CMD_a[@]}" "${opt_a[@]}" "${file_v}" 0 0)"
       elif [[ "${GUITOOL_BACKEND}" == "gum" ]]; then
         if [[ "${mode_v}" == "textedit" ]] ; then
-          out_v="$("${GUITOOL_BIN}" write --header="${msg_v:-${GUITOOL_TITLE}}" --value="$(cat "${file_v}" 2>/dev/null)" --char-limit=0)"
+          out_v="$(guitool_run "${GUITOOL_BIN}" write --header="${msg_v:-${GUITOOL_TITLE}}" --value="$(cat "${file_v}" 2>/dev/null)" --char-limit=-1)"
         else
-          out_v="$("${GUITOOL_BIN}" pager "$(cat "${file_v}" 2>/dev/null)")"
+          out_v="$(guitool_run "${GUITOOL_BIN}" pager "$(cat "${file_v}" 2>/dev/null)")"
         fi
         rc_v=$?
       else
@@ -2027,7 +2055,7 @@ guitool_dialog(){
         [[ "${GUITOOL_BACKEND}" == "yad" && "${GUITOOL_SHOW_URI}" == "1" ]] && opt_a+=( --show-uri )
         [[ "${mode_v}" == "textedit" ]] && opt_a+=( --editable )
         [[ -n "${msg_v}" ]] && opt_a+=( --title="${msg_v}" )
-        out_v="$("${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" "${opt_a[@]}")"
+        out_v="$(guitool_run "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" "${opt_a[@]}")"
       fi
       rc_v=$?
       ;;
@@ -2045,7 +2073,7 @@ guitool_dialog(){
         dialog)
           # "#text" lines -> dialog "XXX" blocks
           awk 'BEGIN{p=0} /^#/{print "XXX"; print p; print substr($0,2); print "XXX"; fflush(); next} {p=$0; print; fflush()}' \
-            | "${GUITOOL_CMD_a[@]}" --gauge "${msg_v}" 0 0
+            | guitool_run "${GUITOOL_CMD_a[@]}" --gauge "${msg_v}" 0 0
           ;;
         yad)
           opt_a=( --progress --text="${msg_v}" --auto-close )
@@ -2058,17 +2086,21 @@ guitool_dialog(){
             # subshell: with --auto-kill the kill hits this subshell (stopping
             # the feeding pipeline too) instead of the calling script
             (
-              {
-                guitool_ticker "${msg_v}" &
-                tick_v=$!
-                cat
-                kill "${tick_v}" 2>/dev/null; wait "${tick_v}" 2>/dev/null
-                echo 100
-              } | "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" "${opt_a[@]}"
+              if [[ "${GUITOOL_DRY_RUN:-0}" == "1" ]]; then
+                guitool_run "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" "${opt_a[@]}"
+              else
+                {
+                  guitool_ticker "${msg_v}" &
+                  tick_v=$!
+                  cat
+                  kill "${tick_v}" 2>/dev/null; wait "${tick_v}" 2>/dev/null
+                  echo 100
+                } | guitool_run "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" "${opt_a[@]}"
+              fi
             )
           else
             (
-              "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" "${opt_a[@]}"
+              guitool_run "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" "${opt_a[@]}"
             )
           fi
           ;;
@@ -2076,7 +2108,7 @@ guitool_dialog(){
           opt_a=( --progress --text="${msg_v}" --auto-close )
           [[ ${nc_v} -eq 1 ]] && opt_a+=( --no-cancel )
           [[ ${pulsate_v} -eq 1 ]] && opt_a+=( --pulsate )
-          "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" "${opt_a[@]}"
+          guitool_run "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" "${opt_a[@]}"
           ;;
       esac
       rc_v=$?
@@ -2084,9 +2116,9 @@ guitool_dialog(){
 
     log)
       case "${GUITOOL_BACKEND}" in
-        dialog) "${GUITOOL_CMD_a[@]}" --programbox "${msg_v}" 0 0 ;;
-        yad)    "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --text-info --tail --wrap --title="${msg_v:-${GUITOOL_TITLE}}" ;;
-        *)      "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --text-info --auto-scroll --title="${msg_v:-${GUITOOL_TITLE}}" ;;
+        dialog) guitool_run "${GUITOOL_CMD_a[@]}" --programbox "${msg_v}" 0 0 ;;
+        yad)    guitool_run "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --text-info --tail --wrap --title="${msg_v:-${GUITOOL_TITLE}}" ;;
+        *)      guitool_run "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --text-info --auto-scroll --title="${msg_v:-${GUITOOL_TITLE}}" ;;
       esac
       rc_v=$?
       ;;
@@ -2094,7 +2126,7 @@ guitool_dialog(){
     countdown)
       a1_v="${1:-10}"
       if [[ "${GUITOOL_BACKEND}" == "dialog" ]]; then
-        "${GUITOOL_CMD_a[@]}" --pause "${msg_v}" 0 0 "${a1_v}"
+        guitool_run "${GUITOOL_CMD_a[@]}" --pause "${msg_v}" 0 0 "${a1_v}"
       else
         i_v=0
         {
@@ -2105,7 +2137,7 @@ guitool_dialog(){
             i_v=$(( i_v + 1 ))
           done
           echo 100
-        } | "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --progress --text="${msg_v}" --auto-close
+        } | guitool_run "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --progress --text="${msg_v}" --auto-close
       fi
       rc_v=$?
       ;;
@@ -2121,7 +2153,18 @@ guitool_dialog(){
       for a1_v in "${@}" ; do
         [[ "${a1_v}" == "pulsate" ]] && puls2_v=1
       done
-      if [[ "${GUITOOL_BACKEND}" == "yad" && ${puls2_v} -eq 1 ]] ; then
+      if [[ "${GUITOOL_DRY_RUN:-0}" == "1" ]]; then
+        # mirror the per-backend argument sets (dry-run prints them, nothing spawns)
+        if [[ "${GUITOOL_BACKEND}" == "yad" ]]; then
+          opt_a=( --splash --text="${msg_v}" )
+          [[ -n "${secs_v}" ]] && opt_a+=( --timeout="${secs_v}" )
+          guitool_run "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" "${opt_a[@]}"
+        elif [[ "${GUITOOL_BACKEND}" == "dialog" ]]; then
+          guitool_run "${GUITOOL_CMD_a[@]}" --timeout "${secs_v:-5}" --msgbox "${msg_v}" 0 0
+        else
+          guitool_run "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --info --text="${msg_v}" --timeout="${secs_v:-5}"
+        fi
+      elif [[ "${GUITOOL_BACKEND}" == "yad" && ${puls2_v} -eq 1 ]] ; then
         opt_a=( --splash --undecorated --skip-taskbar --no-buttons --no-escape
                 --progress --pulsate --auto-close )
         (
@@ -2130,33 +2173,33 @@ guitool_dialog(){
           sleep "${secs_v:-10}"
           kill "${tick_v}" 2>/dev/null
           echo 100
-        ) | "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" "${opt_a[@]}" >/dev/null 2>&1 &
+        ) | guitool_run "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" "${opt_a[@]}" >/dev/null 2>&1 &
       elif [[ "${GUITOOL_BACKEND}" == "yad" ]] ; then
         opt_a=( --splash --undecorated --skip-taskbar --no-buttons --no-escape )
         [[ -n "${secs_v}" ]] && opt_a+=( --timeout="${secs_v}" )
-        "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --text="${msg_v}" "${opt_a[@]}" >/dev/null 2>&1 &
+        guitool_run "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --text="${msg_v}" "${opt_a[@]}" >/dev/null 2>&1 &
       elif [[ "${GUITOOL_BACKEND}" == "dialog" ]] ; then
         # dialog has no splash window: a self-closing msgbox is shown instead
-        "${GUITOOL_CMD_a[@]}" --timeout "${secs_v:-5}" --msgbox "${msg_v}" 0 0
+        guitool_run "${GUITOOL_CMD_a[@]}" --timeout "${secs_v:-5}" --msgbox "${msg_v}" 0 0
       else
         opt_a=( --info --text="${msg_v}" --timeout="${secs_v:-5}" )
-        "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" "${opt_a[@]}" >/dev/null 2>&1 &
+        guitool_run "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" "${opt_a[@]}" >/dev/null 2>&1 &
       fi
       rc_v=$?
       ;;
 
     dnd)
-      out_v="$("${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --dnd --text="${msg_v}" --exit-on-drop=1)"
+      out_v="$(guitool_run "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --dnd --text="${msg_v}" --exit-on-drop=1)"
       rc_v=$?
       ;;
 
     icons)
-      out_v="$("${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --icons --text="${msg_v}" --read-dir="${1:-/usr/share/applications}")"
+      out_v="$(guitool_run "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --icons --text="${msg_v}" --read-dir="${1:-/usr/share/applications}")"
       rc_v=$?
       ;;
 
     print)
-      out_v="$("${GUITOOL_CMD_a[@]}" --print --title="${msg_v:-${GUITOOL_TITLE}}" --type="${2:-TEXT}" --filename="${1}")"
+      out_v="$(guitool_run "${GUITOOL_CMD_a[@]}" --print --title="${msg_v:-${GUITOOL_TITLE}}" --type="${2:-TEXT}" --filename="${1}")"
       rc_v=$?
       ;;
 
@@ -2279,7 +2322,7 @@ guitool(){
   [[ ${was_working_v} -eq 1 ]] && guitool_working stop
 
   if [[ -n "${kind_v}" ]]; then
-    guitool_message "${kind_v}" "${msg_v}" "${left_v}" "${right_v}" "${third_v}" "${details_v}"
+    guitool_message "${kind_v}" "${msg_v}" "${left_v}" "${right_v}" "${third_v}" "${details_v}" "${positive_v}"
     rc_v=$?
     # message returns 0 right / 1 left / 2 closed; zenity cannot tell Esc from the left button
     case "${positive_v}" in

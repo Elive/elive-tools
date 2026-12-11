@@ -30,9 +30,9 @@
 #   guitool_notify, guitool_html, guitool_testgui, guitool_widgets
 # Widget reference: guitool list-widgets [filter]
 # Results go to stdout; return code 0 = accepted/yes, 1 = cancelled/no/error.
-# Tunables: GUITOOL_TITLE GUITOOL_ICON GUITOOL_FALLBACK_YAD GUITOOL_NO_MARKUP
-#   GUITOOL_WORKINGSTART_WANTED GUITOOL_TIMEOUT GUITOOL_SIZE_PERCENT GUITOOL_PULSE_INTERVAL
-#   GUITOOL_WIDTH GUITOOL_HEIGHT GUITOOL_CENTER GUITOOL_EXTRA_OPTS
+# Tunables: GUITOOL_TITLE GUITOOL_ICON GUITOOL_BORDERS GUITOOL_FALLBACK_YAD
+#   GUITOOL_NO_MARKUP GUITOOL_WORKINGSTART_WANTED GUITOOL_TIMEOUT GUITOOL_SIZE_PERCENT
+#   GUITOOL_PULSE_INTERVAL GUITOOL_WIDTH GUITOOL_HEIGHT GUITOOL_CENTER GUITOOL_EXTRA_OPTS
 #   GUITOOL_POSX GUITOOL_POSY GUITOOL_TIMEOUT_INDICATOR GUITOOL_SHOW_URI
 #   GUITOOL_LAYER GUITOOL_KILL_PARENT GUITOOL_PRINT_PID GUITOOL_ALWAYS_PRINT_RESULT
 #   GUITOOL_COLOR_MODE GUITOOL_COLOR_ALPHA GUITOOL_COLOR_PALETTE GUITOOL_CALENDAR_WEEKS
@@ -42,7 +42,8 @@
 
 
 GUITOOL_TITLE="${GUITOOL_TITLE:-Elive}"
-GUITOOL_ICON="${GUITOOL_ICON:-/usr/share/icons/gnome/256x256/apps/logo-elive.png}"
+GUITOOL_ICON_DEFAULT="/usr/share/icons/gnome/256x256/apps/logo-elive.png"
+GUITOOL_ICON="${GUITOOL_ICON:-${GUITOOL_ICON_DEFAULT}}"
 GUITOOL_FALLBACK_YAD="${GUITOOL_FALLBACK_YAD:-1}"                 # 1 = warn and use another tool, 0 = el_error
 GUITOOL_WORKINGSTART_WANTED="${GUITOOL_WORKINGSTART_WANTED:-0}"   # 1 = re-show the working dialog after each dialog
 GUITOOL_NO_MARKUP="${GUITOOL_NO_MARKUP:-0}"
@@ -124,29 +125,40 @@ LOAD
   environment; every option is read from GUITOOL_* variables at call time.
 
 CALL
-  guitool MODE "message" [args...]
+  guitool [OPTIONS...] MODE "message" [args...]
   The result is printed to stdout: capture it with value="$(guitool entry ...)".
   Return code: 0 = accepted/yes/ok, 1 = cancelled/no/error.
-  Standard options can be given before MODE and are translated per backend
-  (skipped with a debug message when the backend does not support them):
-    guitool --width=300 --height=200 --title="T" --timeout=20 info "msg"
-    guitool --window-icon=/path/icon.png info "msg"
+  Standard options can be
+  given before MODE and are translated per backend (skipped with a debug
+  message when unsupported):
+    --title=TEXT           window title (Y, Z, D)
+    --width=N --height=N   window size in pixels (Y, Z; ignored by D)
+    --timeout=N            auto-close after N seconds (Y, Z, D)
+    --window-icon=PATH     window icon (Y, Z; alias: --icon=PATH)
+    --image=PATH           dialog image/icon (Y)
+    --ok-label=TEXT        positive/OK button label (Y, Z, D)
+    --cancel-label=TEXT    negative/Cancel button label (Y, Z, D)
+    --posx=N --posy=N      window position in pixels (Y)
+    --no-center --on-top   disable centering / keep above (Y)
+    --modal                modal window (Z)
+  Examples:
+    guitool --width=800 --height=400 --title="T" --timeout=20 info "msg"
+    guitool --window-icon=/path/icon.png --no-center info "msg"
     guitool --ok-label="Select" --cancel-label="Ignore" question "msg"
-  (title, width, height, timeout, window-icon, icon, ok-label, cancel-label,
-   posx/posy/no-center/on-top in yad, modal in zenity; width and height are
-   ignored by the dialog backend, which autosizes)
+  Both arguments and GUITOOL_* variables are available; arguments are
+  preferred, and if a GUITOOL_* variable is set it overrides the argument.
   Messages accept Pango markup (<b>..</b>); the dialog backend strips it.
   If the chosen tool lacks a feature, is missing, or has no usable X display
   (yad/zenity) or terminal (dialog), guitool warns and falls back to another
   tool. Set GUITOOL_FALLBACK_YAD=0 to get an error instead.
   Tools legend: Y = yad, Z = zenity, D = dialog.
 
- WIDGETS
+WIDGETS
  (the full reference table of every widget is appended at the end of this
   help; it can also be shown alone or filtered with:  guitool list-widgets [filter])
 
 LIST
-  guitool_list [--text T] [--mode single|multiple|checklist|radiolist|tree]
+  guitool_list [--text T] [--mode single|multiple|checklist|radiolist|tree|treecheck]
                [--columns "A|B"] [--print-column N|all] -- cell cell ...
   In checklist/radiolist rows the FIRST cell is TRUE/FALSE (preselected state)
   and the default print column is 2 (1 otherwise). Prints one value per line.
@@ -216,44 +228,24 @@ WIZARD (yad and dialog)
 MULTIPROGRESS (yad only)
   guitool_multiprogress "msg" "Bar1" "Bar2" ...      stdin: "N:percent" or "N:#label"
 
-OPTIONS (GUITOOL_* variables, set them inline for one call or export them)
- GUITOOL_TITLE / GUITOOL_ICON   window title (default Elive) / window icon file
- GUITOOL_FALLBACK_YAD           1 (default) = warn and use another tool, 0 = error
- GUITOOL_NO_MARKUP              1 = show the texts literally (yad/zenity)
- GUITOOL_WORKINGSTART_WANTED    1 = re-show the working window after each dialog
- GUITOOL_TIMEOUT                seconds before the dialog closes by itself
- GUITOOL_SIZE_PERCENT           scale of all default sizes (default 50, 100 = big)
- GUITOOL_WIDTH / GUITOOL_HEIGHT override the window size in pixels (0 = automatic)
- GUITOOL_AUTO_SIZE              0 = skip the default sizes (the consent dialog
-                                does it by default); use explicit --width=
-                                /--height= options to set a size then
- GUITOOL_POSX / GUITOOL_POSY    position in percent of the resolution (yad only),
-                                e.g. "30 40" = 30% of the width, 40% of the height
- GUITOOL_CENTER                 1 (default) = --center in yad, 0 = let the WM place it
- GUITOOL_EXTRA_OPTS             raw extra options for the tool, e.g. '--on-top --sticky'
- GUITOOL_PULSE_INTERVAL         seconds between the animated texts of the bar (0.5)
- GUITOOL_TIMEOUT_INDICATOR      yad position of the countdown bar: top|bottom|left|right
- GUITOOL_SHOW_URI               1 = make the URLs clickable in the text dialogs (yad)
- GUITOOL_LAYER                  yad window layer: background|bottom|top|overlay
- GUITOOL_KILL_PARENT            yad: 1 or a signal; the parent gets it when the dialog closes
- GUITOOL_PRINT_PID              yad: file to store the dialog pid (1 = print to stderr)
- GUITOOL_ALWAYS_PRINT_RESULT    yad: 1 = print the result for any exit code
- GUITOOL_COLOR_MODE             yad color output: hex (default) or rgb
- GUITOOL_COLOR_ALPHA            yad: 1 = add the opacity (alpha) to the color
- GUITOOL_COLOR_PALETTE          yad: file with predefined colors for the palette
- GUITOOL_CALENDAR_WEEKS         yad: 1 = show the week numbers in the calendar
- GUITOOL_CALENDAR_DETAILS       yad: file with the details of the calendar days
- GUITOOL_FILE_PREVIEW           yad: 1 = large previews in the file dialogs
- GUITOOL_FILE_QUOTED            yad: 1 = shell-quoted output in the file dialogs
-
-SIZE AND POSITION (set them inline for a single call, or export them for all)
- GUITOOL_WIDTH=800 GUITOOL_HEIGHT=400 guitool text "Title" "content"
- GUITOOL_SIZE_PERCENT=80 guitool list ...       scale all the default sizes
- GUITOOL_POSX=30 GUITOOL_POSY=40 guitool ...    top left corner at 30% of the
-                                                screen width, 40% of the height
-                                                (yad only, unset = centered)
- GUITOOL_CENTER=0 guitool entry "..."           do not center the window
- GUITOOL_EXTRA_OPTS='--on-top' guitool ...      any other raw option for the tool
+ENVIRONMENT VARIABLES (short reference; prefer CLI arguments when available)
+  When set, GUITOOL_* variables override matching CLI arguments:
+  General:  GUITOOL_TITLE (Elive), GUITOOL_ICON, GUITOOL_BORDERS (yad, 15),
+            GUITOOL_FALLBACK_YAD (1|0), GUITOOL_NO_MARKUP (1),
+            GUITOOL_WORKINGSTART_WANTED (1), GUITOOL_TIMEOUT (secs, yad:
+            auto-close with a countdown bar, bottom by default),
+            GUITOOL_TIMEOUT_INDICATOR (yad: top|bottom|left|right),
+            GUITOOL_PULSE_INTERVAL (0.5), GUITOOL_EXTRA_OPTS (raw flags)
+  Size/pos: GUITOOL_WIDTH / GUITOOL_HEIGHT (px, 0=auto), GUITOOL_SIZE_PERCENT (50),
+            GUITOOL_AUTO_SIZE (0=skip defaults), GUITOOL_CENTER (1|0, yad),
+            GUITOOL_POSX / GUITOOL_POSY (yad, % of screen)
+  Yad extra: GUITOOL_SHOW_URI (1), GUITOOL_LAYER (background|bottom|top|overlay),
+            GUITOOL_KILL_PARENT (1|sig), GUITOOL_PRINT_PID (file|1),
+            GUITOOL_ALWAYS_PRINT_RESULT (1), GUITOOL_COLOR_MODE (hex|rgb),
+            GUITOOL_COLOR_ALPHA (1), GUITOOL_COLOR_PALETTE (file),
+            GUITOOL_CALENDAR_WEEKS (1), GUITOOL_CALENDAR_DETAILS (file),
+            GUITOOL_FILE_PREVIEW (1), GUITOOL_FILE_QUOTED (1),
+            GUITOOL_CONSENT_IMAGE (icon/image for consent)
 
 TESTING
   guitool_testgui [yad|zenity|dialog] [name-filter]
@@ -351,12 +343,8 @@ guitool_size_get(){
     return 0
   fi
 
-  # global switch to skip the default sizes: only explicit sizes apply
-  if [[ "${GUITOOL_AUTO_SIZE:-1}" == "0" ]] ; then
-    [[ -n "${print_v}" ]] && echo "auto"
-    return 0
-  fi
-
+  # parse the CLI --width/--height before every early return, so explicit
+  # sizes are honored also when the default sizes are disabled
   for opt_v in "${GUITOOL_USEROPTS_a[@]}"; do
     case "${opt_v}" in
       --width=*)  user_w_v="${opt_v#--width=}" ;;
@@ -365,6 +353,17 @@ guitool_size_get(){
   done
   [[ "${GUITOOL_WIDTH}" == [1-9]* ]] && env_w_v="${GUITOOL_WIDTH}"
   [[ "${GUITOOL_HEIGHT}" == [1-9]* ]] && env_h_v="${GUITOOL_HEIGHT}"
+  # environment variables have priority over --width/--height arguments (0 = auto)
+  [[ -n "${GUITOOL_WIDTH}" ]] && user_w_v=""
+  [[ -n "${GUITOOL_HEIGHT}" ]] && user_h_v=""
+
+  # global switch to skip the default sizes: only explicit sizes apply
+  if [[ "${GUITOOL_AUTO_SIZE:-1}" == "0" ]] ; then
+    [[ -n "${env_w_v}" || -n "${user_w_v}" ]] && GUITOOL_SIZE_a+=( "--width=${env_w_v:-${user_w_v}}" )
+    [[ -n "${env_h_v}" || -n "${user_h_v}" ]] && GUITOOL_SIZE_a+=( "--height=${env_h_v:-${user_h_v}}" )
+    [[ -n "${print_v}" ]] && echo "auto"
+    return 0
+  fi
 
   # spec: pct_w pct_h (of screen, before percent_v)  min_w min_h  max_w max_h
   # (0 = automatic height). Widths are 20% shorter than the old defaults
@@ -395,10 +394,10 @@ guitool_size_get(){
     scrh_v="${res_v#*x}"
   fi
 
-  if [[ -n "${user_w_v}" ]]; then
-    w_v="${user_w_v}"
-  elif [[ -n "${env_w_v}" ]]; then
+  if [[ -n "${env_w_v}" ]]; then
     w_v="${env_w_v}"
+  elif [[ -n "${user_w_v}" ]]; then
+    w_v="${user_w_v}"
   else
     w_v=$(( scrw_v * pw_v * percent_v / 10000 ))
     [[ ${w_v} -lt ${minw_v} ]] && w_v="${minw_v}"
@@ -406,10 +405,10 @@ guitool_size_get(){
     [[ ${w_v} -gt $(( scrw_v * 9 / 10 )) ]] && w_v=$(( scrw_v * 9 / 10 ))
   fi
 
-  if [[ -n "${user_h_v}" ]]; then
-    h_v="${user_h_v}"
-  elif [[ -n "${env_h_v}" ]]; then
+  if [[ -n "${env_h_v}" ]]; then
     h_v="${env_h_v}"
+  elif [[ -n "${user_h_v}" ]]; then
+    h_v="${user_h_v}"
   elif [[ ${ph_v} -eq 0 ]]; then
     h_v=0
   else
@@ -539,9 +538,16 @@ guitool_prepare(){
         version_v="$("${GUITOOL_BIN}" --version 2>/dev/null)"
         [[ "${version_v}" == *GTK*" 2."* ]] && GUITOOL_YAD_GTK=2 || GUITOOL_YAD_GTK=3
       fi
-      for opt_v in "${GUITOOL_USEROPTS_a[@]}"; do
-        [[ "${opt_v}" == "--no-center" ]] && center_v=0
-      done
+      if [[ -n "${GUITOOL_CENTER}" ]]; then
+        center_v="${GUITOOL_CENTER}"
+      else
+        center_v=1
+        for opt_v in "${GUITOOL_USEROPTS_a[@]}"; do
+          case "${opt_v}" in
+            --no-center|--posx=*|--posy=*) center_v=0 ;;
+          esac
+        done
+      fi
       GUITOOL_CMD_a+=( --title="${GUITOOL_TITLE}" --borders="${GUITOOL_BORDERS:-15}" )
       [[ -r "${GUITOOL_ICON}" ]] && GUITOOL_CMD_a+=( --window-icon="${GUITOOL_ICON}" )
       # --center is skipped when --no-center or an explicit percentage position is given
@@ -589,7 +595,8 @@ guitool_prepare(){
   fi
 
   # raw extra options for the tool (word split), set GUITOOL_EXTRA_OPTS inline or exported
-  if [[ -n "${GUITOOL_EXTRA_OPTS}" ]]; then
+  # deferred when guitool_opts_apply runs afterwards so env opts keep priority over CLI args
+  if [[ "${_GUITOOL_DEFER_EXTRA_OPTS:-0}" != "1" && -n "${GUITOOL_EXTRA_OPTS}" ]]; then
     if [[ -n "${ZSH_VERSION}" ]]; then
       read -r -A extra_a <<< "${GUITOOL_EXTRA_OPTS}"
     else
@@ -717,6 +724,7 @@ guitool_working(){
       # the working window is placed with an explicit centered geometry,
       # --center alone is not reliable for this window
       GUITOOL_CENTER=0 guitool_prepare working || return 1
+      guitool_opts_apply "${GUITOOL_USEROPTS_a[@]}"
 
       if [[ -z "${msg_v}" ]]; then
         case "$(( RANDOM % 6 ))" in
@@ -844,7 +852,9 @@ guitool_list(){
     ncols_v=$(( ncols_v + 1 ))
   done
 
+  local _GUITOOL_DEFER_EXTRA_OPTS=1
   guitool_prepare list "${support_v}" || return 1
+  guitool_opts_apply "${GUITOOL_USEROPTS_a[@]}"
   guitool_size_get list
   text_v="$(guitool_text "${text_v}")"
 
@@ -1057,7 +1067,9 @@ guitool_form(){
     esac
   done
 
+  local _GUITOOL_DEFER_EXTRA_OPTS=1
   guitool_prepare form "${need_v}" || return 1
+  guitool_opts_apply "${GUITOOL_USEROPTS_a[@]}"
   guitool_fields_build "${@}" || return 1
   guitool_size_get form
   text_v="$(guitool_text "${text_v}")"
@@ -1110,7 +1122,9 @@ guitool_notebook(){
       text_v="${2}"; shift 2
     fi
   done
+  local _GUITOOL_DEFER_EXTRA_OPTS=1
   guitool_prepare notebook "yad" || return 1
+  guitool_opts_apply "${GUITOOL_USEROPTS_a[@]}"
   guitool_size_get notebook
   dir_v="$(mktemp -d)" || return 1
 
@@ -1220,7 +1234,9 @@ guitool_wizard(){
     return 1
   fi
 
+  local _GUITOOL_DEFER_EXTRA_OPTS=1
   guitool_prepare wizard "yad dialog" || return 1
+  guitool_opts_apply "${GUITOOL_USEROPTS_a[@]}"
   guitool_size_get form
 
   s_v=0
@@ -1320,7 +1336,9 @@ guitool_multiprogress(){
   shift $(( $# < 1 ? $# : 1 ))
   [[ $# -eq 0 ]] && { el_error "guitool_multiprogress: at least one bar label is needed"; return 1; }
 
+  local _GUITOOL_DEFER_EXTRA_OPTS=1
   guitool_prepare multiprogress "yad" || return 1
+  guitool_opts_apply "${GUITOOL_USEROPTS_a[@]}"
   guitool_size_get msg
   for bar_v in "${@}"; do bar_a+=( --bar="${bar_v}:NORM" ); done
 
@@ -1344,7 +1362,9 @@ guitool_notification(){
   el_check_variables "tip_v" || return 1
   # a missing icon file makes the tray icon not show at all: use a themed one
   [[ -r "${icon_v}" ]] || icon_v="dialog-information"
+  local _GUITOOL_DEFER_EXTRA_OPTS=1
   guitool_prepare notification "yad zenity" || return 1
+  guitool_opts_apply "${GUITOOL_USEROPTS_a[@]}"
 
   # yad menu syntax: "Name1!action1|Name2!action2|..." ("quit" closes the icon)
   case "${GUITOOL_BACKEND}" in
@@ -1433,6 +1453,7 @@ guitool_consent(){
     check_v="$(TEXTDOMAIN="elive-tools" eval_gettext "I have read and accept the above")"
   warn_v="$(TEXTDOMAIN="elive-tools" eval_gettext "You must accept the consent checkbox to continue")"
 
+  local _GUITOOL_DEFER_EXTRA_OPTS=1
   guitool_prepare consent "yad zenity dialog" || return 1
   guitool_opts_apply "${GUITOOL_USEROPTS_a[@]}"
   # no default window size: only explicit --width/--height options apply
@@ -1442,11 +1463,13 @@ guitool_consent(){
   case "${GUITOOL_BACKEND}" in
     yad)
       # emulated with a form: the consent text on top and a CHK field below;
-      # default warning image unless the caller passed its own image
+      # default warning image unless the caller passed its own image (env var overrides)
       local useropts_v="${GUITOOL_USEROPTS_a[*]:-} ${GUITOOL_EXTRA_OPTS:-}"
       local img_a=()
-      if [[ "${useropts_v}" != *--image=* && "${useropts_v}" != *--window-icon=* ]] ; then
-        img_a=( --image="${GUITOOL_CONSENT_IMAGE:-gtk-dialog-warning}" )
+      if [[ -n "${GUITOOL_CONSENT_IMAGE}" ]] ; then
+        img_a=( --image="${GUITOOL_CONSENT_IMAGE}" )
+      elif [[ "${useropts_v}" != *--image=* && "${useropts_v}" != *--window-icon=* ]] ; then
+        img_a=( --image="gtk-dialog-warning" )
       fi
       while : ; do
         out_v="$("${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" "${img_a[@]}" --form \
@@ -1513,6 +1536,7 @@ guitool_buildlist(){
   shift $(( $# < 1 ? $# : 1 ))
   [[ $# -eq 0 ]] && { el_error "guitool_buildlist: no items given"; return 1; }
 
+  local _GUITOOL_DEFER_EXTRA_OPTS=1
   guitool_prepare buildlist "yad zenity dialog" || return 1
   guitool_opts_apply "${GUITOOL_USEROPTS_a[@]}"
   guitool_size_get list
@@ -1612,36 +1636,47 @@ guitool_html(){
 #===============================================================================
 guitool_opts_apply(){
   local opt_v key_v val_v last_w_v="" last_h_v=""
-  local add_a=()
+  local add_a=() extra_a=()
 
   for opt_v in "${@}" ; do
     [[ "${opt_v}" != --* ]] && continue
     key_v="${opt_v%%=*}"
     val_v="${opt_v#*=}"
     case "${key_v}:${GUITOOL_BACKEND}" in
-      --title:yad|--title:zenity)      add_a+=( --title="${val_v}" ) ;;
-      --title:dialog)                  add_a+=( --title "${val_v}" ) ;;
-      --width:yad|--width:zenity)      last_w_v="${val_v}" ;;
-      --height:yad|--height:zenity)    last_h_v="${val_v}" ;;
-      --timeout:yad|--timeout:zenity)  add_a+=( --timeout="${val_v}" ) ;;
-      --timeout:dialog)                add_a+=( --timeout "${val_v}" ) ;;
-      --window-icon:yad)               add_a+=( --window-icon="${val_v}" ) ;;
-      --window-icon:zenity)
-        if [[ "${GUITOOL_ZENITY_ICON}" == "1" ]] ; then
+      --title:yad|--title:zenity)
+        [[ -z "${GUITOOL_TITLE}" || "${GUITOOL_TITLE}" == "Elive" ]] && add_a+=( --title="${val_v}" )
+        ;;
+      --title:dialog)
+        [[ -z "${GUITOOL_TITLE}" || "${GUITOOL_TITLE}" == "Elive" ]] && add_a+=( --title "${val_v}" )
+        ;;
+      --width:yad|--width:zenity)      [[ -z "${GUITOOL_WIDTH}" ]] && last_w_v="${val_v}" ;;
+      --height:yad|--height:zenity)    [[ -z "${GUITOOL_HEIGHT}" ]] && last_h_v="${val_v}" ;;
+      --timeout:yad)
+        if [[ -z "${GUITOOL_TIMEOUT}" ]] ; then
+          add_a+=( --timeout="${val_v}" --timeout-indicator="${GUITOOL_TIMEOUT_INDICATOR:-bottom}" )
+        fi
+        ;;
+      --timeout:zenity)
+        [[ -z "${GUITOOL_TIMEOUT}" ]] && add_a+=( --timeout="${val_v}" )
+        ;;
+      --timeout:dialog)
+        [[ -z "${GUITOOL_TIMEOUT}" ]] && add_a+=( --timeout "${val_v}" )
+        ;;
+      --window-icon:yad|--icon:yad)
+        if [[ -z "${GUITOOL_ICON}" || "${GUITOOL_ICON}" == "${GUITOOL_ICON_DEFAULT}" ]] ; then
           add_a+=( --window-icon="${val_v}" )
+        fi
+        ;;
+      --window-icon:zenity|--icon:zenity)
+        if [[ "${GUITOOL_ZENITY_ICON}" == "1" ]] ; then
+          if [[ -z "${GUITOOL_ICON}" || "${GUITOOL_ICON}" == "${GUITOOL_ICON_DEFAULT}" ]] ; then
+            add_a+=( --window-icon="${val_v}" )
+          fi
         else
           el_debug "guitool: ${key_v} skipped, not supported in ${GUITOOL_BACKEND}"
         fi
         ;;
       --image:yad)                     add_a+=( --image="${val_v}" ) ;;
-      --icon:yad)                      add_a+=( --window-icon="${val_v}" ) ;;
-      --icon:zenity)
-        if [[ "${GUITOOL_ZENITY_ICON}" == "1" ]] ; then
-          add_a+=( --window-icon="${val_v}" )
-        else
-          el_debug "guitool: ${key_v} skipped, not supported in ${GUITOOL_BACKEND}"
-        fi
-        ;;
       --ok-label:yad)                  add_a+=( --button="${val_v}:0" ) ;;
       --ok-label:zenity)               add_a+=( --ok-label="${val_v}" ) ;;
       --ok-label:dialog)               add_a+=( --ok-label "${val_v}" ) ;;
@@ -1655,7 +1690,8 @@ guitool_opts_apply(){
         el_debug "guitool: ${key_v} skipped, not supported in ${GUITOOL_BACKEND}"
         ;;
       --no-center:*)                   ;;   # handled in guitool_prepare
-      --posx:yad|--posy:yad)           add_a+=( "${key_v}=${val_v}" ) ;;
+      --posx:yad)                      [[ -z "${GUITOOL_POSX}" ]] && add_a+=( "${key_v}=${val_v}" ) ;;
+      --posy:yad)                      [[ -z "${GUITOOL_POSY}" ]] && add_a+=( "${key_v}=${val_v}" ) ;;
       *)
         el_debug "guitool: ${key_v} skipped, not supported in ${GUITOOL_BACKEND}"
         ;;
@@ -1664,6 +1700,15 @@ guitool_opts_apply(){
 
   [[ -n "${last_w_v}" ]] && add_a+=( --width="${last_w_v}" )
   [[ -n "${last_h_v}" ]] && add_a+=( --height="${last_h_v}" )
+
+  if [[ "${_GUITOOL_DEFER_EXTRA_OPTS:-0}" == "1" && -n "${GUITOOL_EXTRA_OPTS}" ]]; then
+    if [[ -n "${ZSH_VERSION}" ]]; then
+      read -r -A extra_a <<< "${GUITOOL_EXTRA_OPTS}"
+    else
+      read -r -a extra_a <<< "${GUITOOL_EXTRA_OPTS}"
+    fi
+    add_a+=( "${extra_a[@]}" )
+  fi
 
   [[ ${#add_a[@]} -eq 0 ]] && return 0
   GUITOOL_CMD_a+=( "${add_a[@]}" )
@@ -2115,6 +2160,7 @@ guitool(){
     return $?
   fi
 
+  local _GUITOOL_DEFER_EXTRA_OPTS=1
   guitool_prepare "${mode_v}" "${support_v}" || return 1
   guitool_opts_apply "${GUITOOL_USEROPTS_a[@]}"
 
@@ -2336,7 +2382,7 @@ entry~Y Z D~guitool entry "msg" [default] [items...]~text (yad/zenity: completio
 confirm~Y Z D~guitool confirm "msg" [word]~0 = word typed, 1 = cancelled (repeated until it matches)
 consent~Y Z D~guitool consent "content" [checkbox label]~0 = accepted 1 = refused/cancelled (repeated until accepted; no default size, warning image in yad)
 buildlist~Y Z D~guitool buildlist "msg" item... (+item = preselected)~selected items, one per line (dialog: native buildlist)
-password~Y Z D~guitool password "msg"~text on stdout
+password~Y Z D~guitool password "msg" [default]~text on stdout
 number~Y Z D~guitool number "msg" [min max def step prec]~number (zenity: scale, dialog: rangebox)
 calendar~Y Z D~guitool calendar "msg" [YYYY-MM-DD]~YYYY-MM-DD
 time~Y D~guitool time "msg" [HH:MM:SS]~HH:MM:SS
@@ -2359,7 +2405,7 @@ print~Y~guitool print "title" file [TEXT/IMAGE/RAW]~-
 html~-~guitool html "" "URL or HTML content"~elsurf window (0 closed 1 error)
 notification~Y Z~guitool_notification "tooltip" [icon] [cmd] [secs] [menu]~tray icon (click: cmd, right click: menu)
 notify~Y Z D~guitool_notify "title" [body] [icon] [secs] [urgency]~popup bubble (notify-send)
-list~Y Z D~guitool_list [--text T] [--mode single/multiple/checklist/radiolist/tree] [--columns "A|B"] [--print-column N|all] [--limit N|--tail|--listen|--editable|--search-column N] -- cells...~one value per line (rows can also be read from stdin)
+list~Y Z D~guitool_list [--text T] [--mode single/multiple/checklist/radiolist/tree/treecheck] [--columns "A|B"] [--print-column N|all] [--limit N|--tail|--listen|--editable|--expanded|--row-action CMD|--dclick-action CMD|--search-column N] -- cells...~one value per line (rows can also be read from stdin)
 list (tree)~Y D~guitool_list --mode tree --columns "Item" -- "id[:parent]" "cell" ...~selected id (dialog: treeview)
 list (tree+check)~Y~guitool_list --mode treecheck --columns "Pick|Item" -- "id[:parent]" TRUE "cell" ...~selected values (yad only)
 list (types)~Y~guitool_list --columns "Icon:IMG|Tip:TIP|Bar:BAR" -- ...~yad column types: icons, tooltips, bars

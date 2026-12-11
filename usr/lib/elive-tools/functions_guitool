@@ -1081,7 +1081,8 @@ guitool_list(){
 #          NAME:  guitool_fields_build
 #   DESCRIPTION:  Convert field specs to backend options: fills GUITOOL_FIELDS_a and GUITOOL_VALUES_a
 #    PARAMETERS:  specs "type|Label|default"; types: entry password readonly number check combo comboedit
-#                 date file dir color font scale text label (combo default: ^low!mid!high)
+#                 date file dir color font scale text label btn (combo default: ^low!mid!high)
+#                 btn is yad-only: default is the action command, e.g. "@echo text"
 #       RETURNS:  0 ok, 1 unknown type for the backend
 #       EXAMPLE:  guitool_fields_build "entry|Name|Elive" "check|Enabled|TRUE"
 #===============================================================================
@@ -1117,6 +1118,7 @@ guitool_fields_build(){
           scale)     suffix_v=":SCL" ;;
           text)      suffix_v=":TXT" ;;
           label)     suffix_v=":LBL" ;;
+          btn)       suffix_v=":btn" ;;   # yad-only: def_v is the action command, e.g. "@echo text"
           *) el_error "guitool: unknown field type '${type_v}'"; return 1 ;;
         esac
         GUITOOL_FIELDS_a+=( --field="${label_v}${suffix_v}" )
@@ -1158,7 +1160,7 @@ guitool_fields_build(){
 #===============================================================================
 guitool_form(){
   local text_v="" spec_v type_v need_v="yad zenity dialog" rc_v=0 out_v="" changed_v=""
-  local changed_a=() types_v="entry password readonly number check combo comboedit date file dir color font scale text label"
+  local changed_a=() types_v="entry password readonly number check combo comboedit date file dir color font scale text label btn"
   local GUITOOL_USEROPTS_a=()
 
   # optional leading options: --width=N --height=N --title=T (before the message)

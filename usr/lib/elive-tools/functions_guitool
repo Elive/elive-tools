@@ -40,6 +40,7 @@
 #   GUITOOL_AUTO_SIZE GUITOOL_CONSENT_IMAGE
 #===============================================================================
 
+##TEXTDOMAIN="elive-tools" # disabled on purpose for compatibility, do not enable
 
 GUITOOL_TITLE="${GUITOOL_TITLE:-Elive}"
 GUITOOL_ICON_DEFAULT="/usr/share/icons/gnome/256x256/apps/logo-elive.png"

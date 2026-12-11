@@ -866,7 +866,8 @@ guitool_working(){
 #   DESCRIPTION:  List dialog. In checklist/radiolist the first cell of each row must be TRUE/FALSE,
 #                 in tree it must be "id[:parent]" (yad/dialog); column names accept the
 #                 yad types ":IMG", ":TIP" and ":BAR"
-#    PARAMETERS:  [--text T] [--mode single|multiple|checklist|radiolist|tree] [--columns "A|B"]
+#    PARAMETERS:  [--width N|--width=N] [--height N|--height=N] [--title T|--title=T]
+#                 [--text T] [--mode single|multiple|checklist|radiolist|tree] [--columns "A|B"]
 #                 [--print-column N|all] [--limit N] [--tail] [--listen] [--editable]
 #                 [--row-action CMD] [--dclick-action CMD] [--expanded] -- cells...
 #       RETURNS:  0 and one value per line on stdout; 1 cancelled/error
@@ -879,9 +880,16 @@ guitool_list(){
   local col_a=() opt_a=() row_a=() colplain_a=() data_a=() c_v sc_v="" col_v="" cols_last_v=""
   local idspec_v id_v parent_v depth_v support_v="yad zenity dialog"
   local -A depth_map=()
+  local -a GUITOOL_USEROPTS_a=()
 
   while [[ $# -gt 0 ]]; do
     case "${1}" in
+      --width)        GUITOOL_USEROPTS_a+=( "--width=${2}" ); shift 2 ;;
+      --width=*)      GUITOOL_USEROPTS_a+=( "${1}" ); shift ;;
+      --height)       GUITOOL_USEROPTS_a+=( "--height=${2}" ); shift 2 ;;
+      --height=*)     GUITOOL_USEROPTS_a+=( "${1}" ); shift ;;
+      --title)        GUITOOL_USEROPTS_a+=( "--title=${2}" ); shift 2 ;;
+      --title=*)      GUITOOL_USEROPTS_a+=( "${1}" ); shift ;;
       --text)         text_v="${2}"; shift 2 ;;
       --mode)         mode_v="${2}"; shift 2 ;;
       --columns)      columns_v="${2}"; cols_last_v="columns"; shift 2 ;;
@@ -1144,14 +1152,20 @@ guitool_fields_build(){
 #   DESCRIPTION:  Form with several fields; output is the values separated by "|" (dates YYYY-MM-DD)
 #    PARAMETERS:  $1 = message (optional: when the first argument is a field
 #                 spec, the fields start right away), then specs "type|Label|default"
-#                 (see guitool_fields_build)
+#                 (see guitool_fields_build); accepts leading --width=N --height=N --title=T
 #       RETURNS:  0 ok, 1 cancelled/error
 #       EXAMPLE:  guitool_form "Login" "entry|User|" "password|Password|"
 #===============================================================================
 guitool_form(){
   local text_v="" spec_v type_v need_v="yad zenity dialog" rc_v=0 out_v="" changed_v=""
   local changed_a=() types_v="entry password readonly number check combo comboedit date file dir color font scale text label"
+  local GUITOOL_USEROPTS_a=()
 
+  # optional leading options: --width=N --height=N --title=T (before the message)
+  while [[ "${1}" == --width=* || "${1}" == --height=* || "${1}" == --title=* ]] ; do
+    GUITOOL_USEROPTS_a+=( "${1}" )
+    shift
+  done
   # optional leading option: --changed-action CMD (yad only)
   if [[ "${1}" == "--changed-action" ]] ; then
     changed_v="${2}"

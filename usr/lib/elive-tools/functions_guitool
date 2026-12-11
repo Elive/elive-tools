@@ -144,6 +144,10 @@ LOAD
   start at gum; gum goes to dialog, then error if dialog is absent too)
   Only the "guitool" entry point and guitool_* functions are added to the
   environment; every option is read from GUITOOL_* variables at call time.
+  Check that it is loaded with:  type guitool  (or: command -v guitool)
+  (do not use "which guitool" in bash: there "which" is an external binary
+  that only searches PATH and cannot see shell functions; in zsh "which" is
+  a builtin and does resolve them)
 
 CALL
   guitool [OPTIONS...] MODE "message" [args...]
@@ -296,6 +300,31 @@ EOF
 }
 
 #===  FUNCTION  ================================================================
+#          NAME:  guitool_probe
+#   DESCRIPTION:  Cached "command -v" availability check for a dialog tool:
+#                 the result is stored per process in _GUITOOL_PROBE_<tool>
+#                 (1 = found, 0 = missing), so the hundreds of guitool calls
+#                 of the installers do not re-scan PATH on every dialog
+#    PARAMETERS:  $1 = tool name or full path (yad, zenity, dialog, gum)
+#       RETURNS:  0 = tool available, 1 = missing
+#       EXAMPLE:  guitool_probe yad || el_error "no yad"
+#===============================================================================
+guitool_probe(){
+  local tool_v="${1}" key_v="${1##*/}" val_v=""
+  eval "val_v=\"\${_GUITOOL_PROBE_${key_v}:-}\""
+  if [[ -n "${val_v}" ]] ; then
+    [[ "${val_v}" == "1" ]] && return 0
+    return 1
+  fi
+  if command -v "${tool_v}" >/dev/null 2>&1 ; then
+    eval "_GUITOOL_PROBE_${key_v}=1"
+    return 0
+  fi
+  eval "_GUITOOL_PROBE_${key_v}=0"
+  return 1
+}
+
+#===  FUNCTION  ================================================================
 #          NAME:  guitool_display_check
 #   DESCRIPTION:  Verifies that a graphical (X11) session is really reachable
 #    PARAMETERS:  none
@@ -303,16 +332,29 @@ EOF
 #       EXAMPLE:  guitool_display_check || echo "no display"
 #===============================================================================
 guitool_display_check(){
+  # the result is cached per process in _GUITOOL_DISPLAY_OK when a DISPLAY is
+  # set (the X server state does not change within a script run and the probe
+  # can take up to 3 seconds); without DISPLAY nothing is cached, so a display
+  # configured later by the caller is still detected
   # only verify the *current* DISPLAY: guitool must never set display
   # variables by itself (that is the caller's decision)
   [[ -n "${DISPLAY}" ]] || return 1
+  [[ -n "${_GUITOOL_DISPLAY_OK:-}" ]] && return "${_GUITOOL_DISPLAY_OK}"
   if command -v xset >/dev/null 2>&1; then
-    timeout 3 xset q >/dev/null 2>&1 && return 0
+    if timeout 3 xset q >/dev/null 2>&1; then
+      _GUITOOL_DISPLAY_OK=0
+      return 0
+    fi
   elif command -v xdpyinfo >/dev/null 2>&1; then
-    timeout 3 xdpyinfo >/dev/null 2>&1 && return 0
+    if timeout 3 xdpyinfo >/dev/null 2>&1; then
+      _GUITOOL_DISPLAY_OK=0
+      return 0
+    fi
   else
+    _GUITOOL_DISPLAY_OK=0
     return 0
   fi
+  _GUITOOL_DISPLAY_OK=1
   return 1
 }
 
@@ -526,7 +568,20 @@ guitool_prepare(){
     *) el_warning "guitool: unknown tool '${backend_v}', using yad"; bin_v="yad"; backend_v="yad" ;;
   esac
 
-  if [[ " ${support_v} " == *" ${backend_v} "* ]] && command -v "${bin_v}" >/dev/null 2>&1; then
+  # per-process cache: the backend resolution is kept in _GUITOOL_RESOLVED_BACKEND,
+  # keyed by the requested tool (_GUITOOL_RESOLVED_REQ), so repeated calls skip
+  # the whole availability/usability work. The cache lives only for the
+  # lifetime of this process: requesting another tool with "guitool=..." or a
+  # support list that no longer contains the cached backend re-resolves, and
+  # dry-run never uses it. The tool probes and the display check are cached
+  # separately (guitool_probe / guitool_display_check)
+  if [[ "${GUITOOL_DRY_RUN:-0}" != "1" && -n "${_GUITOOL_RESOLVED_BACKEND:-}" \
+        && "${_GUITOOL_RESOLVED_REQ:-}" == "${bin_v}" \
+        && " ${support_v} " == *" ${_GUITOOL_RESOLVED_BACKEND} "* ]] ; then
+    pick_v="${_GUITOOL_RESOLVED_BACKEND}"
+  fi
+
+  if [[ -z "${pick_v}" && " ${support_v} " == *" ${backend_v} "* ]] && guitool_probe "${bin_v}"; then
     # use the requested tool only if its environment is really usable
     # (dry-run never executes the tool, so no display/tty validation is done)
     if [[ "${GUITOOL_DRY_RUN:-0}" == "1" ]] ; then
@@ -556,7 +611,7 @@ guitool_prepare(){
     fi
     for tool_v in ${chain_v}; do
       [[ " ${support_v} " == *" ${tool_v} "* ]] || continue
-      command -v "${tool_v}" >/dev/null 2>&1 || continue
+      guitool_probe "${tool_v}" || continue
       if [[ "${tool_v}" == "dialog" || "${tool_v}" == "gum" ]]; then
         [[ -t 0 || -t 1 || -t 2 ]] || continue
       else
@@ -574,16 +629,25 @@ guitool_prepare(){
     el_warning "guitool: '${feature_v}' is not available with ${backend_v}, using ${pick_v} instead"
   fi
 
+  # remember the resolution for the next calls of this process (skipped in
+  # dry-run, which picks the requested tool without validating its environment)
+  if [[ "${GUITOOL_DRY_RUN:-0}" != "1" ]] ; then
+    _GUITOOL_RESOLVED_REQ="${bin_v}"
+    _GUITOOL_RESOLVED_BACKEND="${pick_v}"
+  fi
+
   GUITOOL_BIN="${pick_v}"
   GUITOOL_BACKEND="${pick_v##*/}"
   GUITOOL_CMD_a=( "${GUITOOL_BIN}" )
 
   case "${GUITOOL_BACKEND}" in
     yad)
-      if [[ -z "${GUITOOL_YAD_GTK}" ]]; then
+      # yad GTK major version: probed only once per process (_GUITOOL_YAD_GTK_CACHE)
+      if [[ -z "${_GUITOOL_YAD_GTK_CACHE:-}" ]] ; then
         version_v="$("${GUITOOL_BIN}" --version 2>/dev/null)"
-        [[ "${version_v}" == *GTK*" 2."* ]] && GUITOOL_YAD_GTK=2 || GUITOOL_YAD_GTK=3
+        [[ "${version_v}" == *GTK*" 2."* ]] && _GUITOOL_YAD_GTK_CACHE=2 || _GUITOOL_YAD_GTK_CACHE=3
       fi
+      GUITOOL_YAD_GTK="${_GUITOOL_YAD_GTK_CACHE}"
       if [[ -n "${GUITOOL_CENTER}" ]]; then
         center_v="${GUITOOL_CENTER}"
       else
@@ -614,9 +678,11 @@ guitool_prepare(){
       [[ "${GUITOOL_ALWAYS_PRINT_RESULT}" == "1" ]] && GUITOOL_CMD_a+=( --always-print-result )
       ;;
     zenity)
-      if [[ -z "${GUITOOL_ZENITY_ICON}" ]]; then
-        "${GUITOOL_BIN}" --help-all 2>&1 | grep -q -- '--window-icon' && GUITOOL_ZENITY_ICON=1 || GUITOOL_ZENITY_ICON=0
+      # --window-icon support: probed only once per process (_GUITOOL_ZENITY_ICON_CACHE)
+      if [[ -z "${_GUITOOL_ZENITY_ICON_CACHE:-}" ]] ; then
+        "${GUITOOL_BIN}" --help-all 2>&1 | grep -q -- '--window-icon' && _GUITOOL_ZENITY_ICON_CACHE=1 || _GUITOOL_ZENITY_ICON_CACHE=0
       fi
+      GUITOOL_ZENITY_ICON="${_GUITOOL_ZENITY_ICON_CACHE}"
       GUITOOL_CMD_a+=( --title="${GUITOOL_TITLE}" )
       [[ "${GUITOOL_ZENITY_ICON}" == "1" && -r "${GUITOOL_ICON}" ]] && GUITOOL_CMD_a+=( --window-icon="${GUITOOL_ICON}" )
       ;;
@@ -733,7 +799,9 @@ guitool_message(){
       case "${rc_v}" in 0) return 0 ;; 1) return 1 ;; *) return 2 ;; esac
       ;;
     gum)
-      # basic TUI: gum confirm is the only blocking question widget
+      # basic TUI: the question modes map to "gum confirm" (gum choose would
+      # lose the safe default-button semantics); plain messages wait on a
+      # confirm with two "OK" buttons
       local gum_to_a=()
       # gum --timeout wants a Go duration ("20s"), a bare integer fails to parse
       [[ -n "${GUITOOL_TIMEOUT}" && "${GUITOOL_TIMEOUT}" != *[!0-9]* ]] && gum_to_a+=( --timeout="${GUITOOL_TIMEOUT}s" )
@@ -881,15 +949,14 @@ guitool_list(){
   local idspec_v id_v parent_v depth_v support_v="yad zenity dialog"
   local -A depth_map=()
   local -a GUITOOL_USEROPTS_a=()
+  local _GUITOOL_OPTS_N=0
 
+  # leading standard options (--width/--height/--title) are parsed by the
+  # shared guitool_opts_parse helper before the list options
+  guitool_opts_parse "$@"
+  shift "${_GUITOOL_OPTS_N}"
   while [[ $# -gt 0 ]]; do
     case "${1}" in
-      --width)        GUITOOL_USEROPTS_a+=( "--width=${2}" ); shift 2 ;;
-      --width=*)      GUITOOL_USEROPTS_a+=( "${1}" ); shift ;;
-      --height)       GUITOOL_USEROPTS_a+=( "--height=${2}" ); shift 2 ;;
-      --height=*)     GUITOOL_USEROPTS_a+=( "${1}" ); shift ;;
-      --title)        GUITOOL_USEROPTS_a+=( "--title=${2}" ); shift 2 ;;
-      --title=*)      GUITOOL_USEROPTS_a+=( "${1}" ); shift ;;
       --text)         text_v="${2}"; shift 2 ;;
       --mode)         mode_v="${2}"; shift 2 ;;
       --columns)      columns_v="${2}"; cols_last_v="columns"; shift 2 ;;
@@ -1161,18 +1228,19 @@ guitool_fields_build(){
 guitool_form(){
   local text_v="" spec_v type_v need_v="yad zenity dialog" rc_v=0 out_v="" changed_v=""
   local changed_a=() types_v="entry password readonly number check combo comboedit date file dir color font scale text label btn"
-  local GUITOOL_USEROPTS_a=()
+  local GUITOOL_USEROPTS_a=() _GUITOOL_OPTS_N=0
 
   # optional leading options: --width=N --height=N --title=T (before the message)
-  while [[ "${1}" == --width=* || "${1}" == --height=* || "${1}" == --title=* ]] ; do
-    GUITOOL_USEROPTS_a+=( "${1}" )
-    shift
-  done
+  guitool_opts_parse "$@"
+  shift "${_GUITOOL_OPTS_N}"
   # optional leading option: --changed-action CMD (yad only)
   if [[ "${1}" == "--changed-action" ]] ; then
     changed_v="${2}"
     shift 2
   fi
+  # standard options can also follow --changed-action
+  guitool_opts_parse "$@"
+  shift "${_GUITOOL_OPTS_N}"
   # the message is optional: when the first argument is already a field spec
   # ("type|Label|default") no message is shown and the fields start right away
   if [[ $# -gt 0 ]] ; then
@@ -1753,6 +1821,41 @@ guitool_html(){
 }
 
 #===  FUNCTION  ================================================================
+#          NAME:  guitool_opts_parse
+#   DESCRIPTION:  Consume the leading CLI-style options (--width --height --title,
+#                 in attached "--width=N" or separated "--width N" form, plus the
+#                 bare flags --modal --no-center --on-top; with the "any" argument
+#                 also every other --key=value option) into GUITOOL_USEROPTS_a,
+#                 stopping at the first non-option token. The number of consumed
+#                 arguments is left in _GUITOOL_OPTS_N so the caller can shift
+#                 them away (the caller must declare and initialize
+#                 GUITOOL_USEROPTS_a local; the helper appends to it)
+#    PARAMETERS:  $1 = "any" to accept every --key=value option (optional)
+#       RETURNS:  0
+#       EXAMPLE:  guitool_opts_parse any ; shift "${_GUITOOL_OPTS_N}"
+#===============================================================================
+guitool_opts_parse(){
+  local mode_v="${1:-}" shift_v=0
+  [[ "${mode_v}" == "any" ]] && shift
+  _GUITOOL_OPTS_N=0
+  while [[ $# -gt 0 && "${1}" == --* ]] ; do
+    case "${1}" in
+      --width|--height|--title)
+        [[ $# -ge 2 ]] || break
+        GUITOOL_USEROPTS_a+=( "${1}=${2}" ) ; shift 2 ; shift_v=$(( shift_v + 2 )) ;;
+      --width=*|--height=*|--title=*|--modal|--no-center|--on-top)
+        GUITOOL_USEROPTS_a+=( "${1}" ) ; shift ; shift_v=$(( shift_v + 1 )) ;;
+      --*=*)
+        [[ "${mode_v}" == "any" ]] || break
+        GUITOOL_USEROPTS_a+=( "${1}" ) ; shift ; shift_v=$(( shift_v + 1 )) ;;
+      *)  break ;;
+    esac
+  done
+  _GUITOOL_OPTS_N="${shift_v}"
+  return 0
+}
+
+#===  FUNCTION  ================================================================
 #          NAME:  guitool_opts_apply
 #   DESCRIPTION:  Translate the standard CLI-style options given before the
 #                 mode (guitool --width=300 info "msg") into options of the
@@ -1906,6 +2009,8 @@ guitool_dialog(){
       else
         case "${GUITOOL_BACKEND}" in
           gum)
+            # gum input: entry mode (password wraps it with --password, there
+            # is no separate gum password widget)
             [[ "${mode_v}" == "password" ]] && opt_a=( --password )
             out_v="$(guitool_run "${GUITOOL_BIN}" input --header="${msg_v}" --value="${1:-}" --char-limit=-1 "${opt_a[@]}")"
             rc_v=$?
@@ -1953,8 +2058,15 @@ guitool_dialog(){
                     --min-value="${a1_v}" --max-value="${a2_v}" --value="${a3_v}" --step="${a4_v}")"
           rc_v=$?
           ;;
+
         dialog)
           out_v="$(guitool_run "${GUITOOL_CMD_a[@]}" --rangebox "${msg_v}" 0 0 "${a1_v}" "${a2_v}" "${a3_v}")"
+          rc_v=$?
+          ;;
+        gum)
+          # gum spin: numeric selector for the number mode
+          out_v="$(guitool_run "${GUITOOL_BIN}" spin --header="${msg_v}" \
+                    --value="${a3_v}" --min="${a1_v}" --max="${a2_v}" --step="${a4_v}")"
           rc_v=$?
           ;;
       esac
@@ -1968,6 +2080,7 @@ guitool_dialog(){
         out_v="$(guitool_run "${GUITOOL_CMD_a[@]}" "${opt_a[@]}" "${start_v:-${PWD}/}" 14 70)"
         rc_v=$?
       elif [[ "${GUITOOL_BACKEND}" == "gum" ]]; then
+        # gum file: file (and with --directory, folder) selector
         [[ "${mode_v}" == "dir" ]] && opt_a=( --directory ) || opt_a=( --file )
         out_v="$(guitool_run "${GUITOOL_BIN}" file "${start_v:-${PWD}/}" "${opt_a[@]}")"
         rc_v=$?
@@ -2053,6 +2166,10 @@ guitool_dialog(){
       a1_v="${1:-0}"; a2_v="${2:-100}"; a3_v="${3:-50}"; a4_v="${4:-1}"
       if [[ "${GUITOOL_BACKEND}" == "dialog" ]]; then
         out_v="$(guitool_run "${GUITOOL_CMD_a[@]}" --rangebox "${msg_v}" 0 0 "${a1_v}" "${a2_v}" "${a3_v}")"
+      elif [[ "${GUITOOL_BACKEND}" == "gum" ]]; then
+        # gum range: slider equivalent of the scale widget
+        out_v="$(guitool_run "${GUITOOL_BIN}" range --header="${msg_v}" \
+                  --min="${a1_v}" --max="${a2_v}" --value="${a3_v}" --step="${a4_v}")"
       else
         out_v="$(guitool_run "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --scale --text="${msg_v}" --min-value="${a1_v}" --max-value="${a2_v}" --value="${a3_v}" --step="${a4_v}")"
       fi
@@ -2074,11 +2191,9 @@ guitool_dialog(){
         [[ "${mode_v}" == "textedit" ]] && opt_a=( --editbox ) || opt_a=( --textbox )
         out_v="$(guitool_run "${GUITOOL_CMD_a[@]}" "${opt_a[@]}" "${file_v}" 0 0)"
       elif [[ "${GUITOOL_BACKEND}" == "gum" ]]; then
-        if [[ "${mode_v}" == "textedit" ]] ; then
-          out_v="$(guitool_run "${GUITOOL_BIN}" write --header="${msg_v:-${GUITOOL_TITLE}}" --value="$(cat "${file_v}" 2>/dev/null)" --char-limit=-1)"
-        else
-          out_v="$(guitool_run "${GUITOOL_BIN}" pager "$(cat "${file_v}" 2>/dev/null)")"
-        fi
+        # gum pager: read-only viewer for text/textfile (textedit has no gum
+        # equivalent and falls back to yad/zenity/dialog)
+        out_v="$(guitool_run "${GUITOOL_BIN}" pager "$(cat "${file_v}" 2>/dev/null)")"
         rc_v=$?
       else
         opt_a=( --text-info --filename="${file_v}" )
@@ -2256,13 +2371,11 @@ guitool_dialog(){
 #===============================================================================
 guitool(){
   # standard CLI-style options before the mode: guitool --width=300 info "msg"
-  local GUITOOL_USEROPTS_a=()
-  while [[ $# -gt 0 && "${1}" == --* ]] ; do
-    case "${1}" in
-      --*=*|--modal|--no-center|--on-top)  GUITOOL_USEROPTS_a+=( "${1}" ) ; shift ;;
-      *)                                   break ;;
-    esac
-  done
+  # (parsed by the shared guitool_opts_parse helper; "any" also accepts every
+  # other --key=value option, like the old inline loop did)
+  local GUITOOL_USEROPTS_a=() _GUITOOL_OPTS_N=0
+  guitool_opts_parse any "$@"
+  shift "${_GUITOOL_OPTS_N}"
   local mode_v="${1}" msg_v="${2}" kind_v="" left_v="" right_v="" third_v="" details_v="" support_v="yad zenity dialog"
   local rc_v=0 positive_v="any" was_working_v=0 norestore_v=0
   # internal state is local, so the environment stays clean after every call
@@ -2319,9 +2432,14 @@ guitool(){
   esac
 
   # gum support: only the widgets it can handle (the rest falls back to dialog)
+  # mapped: gum choose (list + question modes), gum input (entry, text),
+  # gum password (input --password), gum range (scale), gum spin (number),
+  # gum file (file, dir); no gum equivalent: html splash textedit notebook
+  # wizard paned color font time calendar (yad/zenity/dialog fallback kept)
   case "${mode_v}" in
-    entry|password|confirm|file|dir|text|textfile|textedit) support_v="${support_v} gum" ;;
+    entry|password|confirm|file|dir|text|textfile) support_v="${support_v} gum" ;;
     info|error|warning) support_v="${support_v} gum" ;;
+    number|scale) support_v="${support_v} gum" ;;
   esac
   case "${mode_v}" in
     question|yesnoquestion|rebootwanted|yesnoquestioninv|yesnoquestioninvbutcontinue) support_v="${support_v} gum" ;;
@@ -2578,10 +2696,10 @@ confirm~Y Z D G~guitool confirm "msg" [word]~0 = word typed, 1 = cancelled (repe
 consent~Y Z D~guitool consent "content" [checkbox label]~0 = accepted 1 = refused/cancelled (repeated until accepted; no default size, warning image in yad)
 buildlist~Y Z D~guitool buildlist "msg" item... (+item = preselected)~selected items, one per line (dialog: native buildlist)
 password~Y Z D G~guitool password "msg" [default]~text on stdout
-number~Y Z D~guitool number "msg" [min max def step prec]~number (zenity: scale, dialog: rangebox)
+number~Y Z D G~guitool number "msg" [min max def step prec]~number (zenity: scale, dialog: rangebox, gum: spin)
 calendar~Y Z D~guitool calendar "msg" [YYYY-MM-DD]~YYYY-MM-DD
 time~Y D~guitool time "msg" [HH:MM:SS]~HH:MM:SS
-scale~Y Z D~guitool scale "msg" [min max value step]~number
+scale~Y Z D G~guitool scale "msg" [min max value step]~number (gum: range)
 color~Y Z~guitool color "" [initial]~#rrggbb
 font~Y~guitool font "" [initial]~font description
 file~Y Z D G~guitool file "title" [start] [filters...]~path
@@ -2590,7 +2708,7 @@ dir~Y Z D G~guitool dir "title" [start]~path
 save~Y Z~guitool save "title" [start]~path
 text~Y Z D G~guitool text "title" "content"~read-only viewer
 textfile~Y Z D G~guitool textfile "title" /path/file~read-only viewer
-textedit~Y Z D G~guitool textedit "title" [initial text]~edited text
+textedit~Y Z D~guitool textedit "title" [initial text]~edited text
 log~Y Z D~(cmd) | guitool log "title"~live viewer fed by stdin
 progress~Y Z D~(cmd) | guitool progress "msg" [pulsate] [nocancel] [autokill]~0 done 1 cancelled (autokill: yad only)
 countdown~Y Z D~guitool countdown "msg" [secs]~0=timeout 1=cancelled

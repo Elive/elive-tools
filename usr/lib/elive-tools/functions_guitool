@@ -869,6 +869,14 @@ guitool_working(){
   local action_v="${1}" msg_v="${2}" pid_f="${TMPDIR:-/tmp}/.guitool-${USER}-$$.pid" pid_v n_v
   local opt_a=() GUITOOL_USEROPTS_a=()
 
+  # callers (the installer) may replace the working-bar implementation with
+  # their own state-file based one by setting GUITOOL_WORKING_HOOK to a
+  # function name: hook "action" "message" (status|start|stop)
+  if [[ -n "${GUITOOL_WORKING_HOOK:-}" ]] ; then
+    "${GUITOOL_WORKING_HOOK}" "${action_v}" "${msg_v}"
+    return $?
+  fi
+
   case "${action_v}" in
     status)
       [[ -s "${pid_f}" ]] && kill -0 "$(cat "${pid_f}")" 2>/dev/null

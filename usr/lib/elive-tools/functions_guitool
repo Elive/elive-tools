@@ -133,8 +133,8 @@ CALL
     guitool --window-icon=/path/icon.png info "msg"
     guitool --ok-label="Select" --cancel-label="Ignore" question "msg"
   (title, width, height, timeout, window-icon, icon, ok-label, cancel-label,
-   posx/posy in yad, modal in zenity; width and height are ignored by the
-   dialog backend, which autosizes)
+   posx/posy/no-center/on-top in yad, modal in zenity; width and height are
+   ignored by the dialog backend, which autosizes)
   Messages accept Pango markup (<b>..</b>); the dialog backend strips it.
   If the chosen tool lacks a feature, is missing, or has no usable X display
   (yad/zenity) or terminal (dialog), guitool warns and falls back to another
@@ -342,7 +342,8 @@ guitool_size_get(){
   local percent_v="${GUITOOL_SIZE_PERCENT:-50}"
   local type_v="${1}" print_v="${2}"
   local spec_v pw_v ph_v minw_v minh_v maxw_v maxh_v res_v scrw_v scrh_v w_v h_v
-  local posx_v posy_v
+  local posx_v posy_v opt_v user_w_v="" user_h_v="" env_w_v="" env_h_v=""
+  local need_w_v=0 need_h_v=0 need_res_v=0
 
   GUITOOL_SIZE_a=()
   if [[ "${GUITOOL_BACKEND}" == "dialog" ]]; then
@@ -356,10 +357,14 @@ guitool_size_get(){
     return 0
   fi
 
-  res_v="$(el_resolution_get 2>/dev/null)"
-  [[ "${res_v}" == [0-9]*x[0-9]* ]] || res_v="1024x768"
-  scrw_v="${res_v%%x*}"
-  scrh_v="${res_v#*x}"
+  for opt_v in "${GUITOOL_USEROPTS_a[@]}"; do
+    case "${opt_v}" in
+      --width=*)  user_w_v="${opt_v#--width=}" ;;
+      --height=*) user_h_v="${opt_v#--height=}" ;;
+    esac
+  done
+  [[ "${GUITOOL_WIDTH}" == [1-9]* ]] && env_w_v="${GUITOOL_WIDTH}"
+  [[ "${GUITOOL_HEIGHT}" == [1-9]* ]] && env_h_v="${GUITOOL_HEIGHT}"
 
   # spec: pct_w pct_h (of screen, before percent_v)  min_w min_h  max_w max_h
   # (0 = automatic height). Widths are 20% shorter than the old defaults
@@ -376,23 +381,52 @@ guitool_size_get(){
   esac
   read -r pw_v ph_v minw_v minh_v maxw_v maxh_v <<< "${spec_v}"
 
-  w_v=$(( scrw_v * pw_v * percent_v / 10000 ))
-  h_v=$(( scrh_v * ph_v * percent_v / 10000 ))
-  [[ ${w_v} -lt ${minw_v} ]] && w_v="${minw_v}"
-  [[ ${w_v} -gt ${maxw_v} ]] && w_v="${maxw_v}"
-  [[ ${h_v} -lt ${minh_v} ]] && h_v="${minh_v}"
-  [[ ${maxh_v} -gt 0 && ${h_v} -gt ${maxh_v} ]] && h_v="${maxh_v}"
-  [[ ${w_v} -gt $(( scrw_v * 9 / 10 )) ]] && w_v=$(( scrw_v * 9 / 10 ))
-  [[ ${h_v} -gt $(( scrh_v * 9 / 10 )) ]] && h_v=$(( scrh_v * 9 / 10 ))
-  [[ ${ph_v} -eq 0 ]] && h_v=0
+  [[ -z "${user_w_v}" && -z "${env_w_v}" ]] && need_w_v=1
+  [[ -z "${user_h_v}" && -z "${env_h_v}" && ${ph_v} -gt 0 ]] && need_h_v=1
+  if [[ ${need_w_v} -eq 1 || ${need_h_v} -eq 1 || "${print_v}" == "geometry" ]] || \
+     [[ "${GUITOOL_BACKEND}" == "yad" && -n "${GUITOOL_POSX}${GUITOOL_POSY}" ]]; then
+    need_res_v=1
+  fi
 
-  # user overrides: GUITOOL_WIDTH / GUITOOL_HEIGHT (0 or unset = automatic)
-  [[ "${GUITOOL_WIDTH}" == [1-9]* ]] && w_v="${GUITOOL_WIDTH}"
-  [[ "${GUITOOL_HEIGHT}" == [1-9]* ]] && h_v="${GUITOOL_HEIGHT}"
+  if [[ ${need_res_v} -eq 1 ]]; then
+    res_v="$(el_resolution_get 2>/dev/null)"
+    [[ "${res_v}" == [0-9]*x[0-9]* ]] || res_v="1024x768"
+    scrw_v="${res_v%%x*}"
+    scrh_v="${res_v#*x}"
+  fi
+
+  if [[ -n "${user_w_v}" ]]; then
+    w_v="${user_w_v}"
+  elif [[ -n "${env_w_v}" ]]; then
+    w_v="${env_w_v}"
+  else
+    w_v=$(( scrw_v * pw_v * percent_v / 10000 ))
+    [[ ${w_v} -lt ${minw_v} ]] && w_v="${minw_v}"
+    [[ ${w_v} -gt ${maxw_v} ]] && w_v="${maxw_v}"
+    [[ ${w_v} -gt $(( scrw_v * 9 / 10 )) ]] && w_v=$(( scrw_v * 9 / 10 ))
+  fi
+
+  if [[ -n "${user_h_v}" ]]; then
+    h_v="${user_h_v}"
+  elif [[ -n "${env_h_v}" ]]; then
+    h_v="${env_h_v}"
+  elif [[ ${ph_v} -eq 0 ]]; then
+    h_v=0
+  else
+    h_v=$(( scrh_v * ph_v * percent_v / 10000 ))
+    [[ ${h_v} -lt ${minh_v} ]] && h_v="${minh_v}"
+    [[ ${maxh_v} -gt 0 && ${h_v} -gt ${maxh_v} ]] && h_v="${maxh_v}"
+    [[ ${h_v} -gt $(( scrh_v * 9 / 10 )) ]] && h_v=$(( scrh_v * 9 / 10 ))
+  fi
 
   # optional position, in percent of the resolution: GUITOOL_POSX/GUITOOL_POSY
   # ("30 40" = top left corner at 30% of the width, 40% of the height)
-  if [[ -n "${GUITOOL_POSX}${GUITOOL_POSY}" ]]; then
+  if [[ -n "${GUITOOL_POSX}${GUITOOL_POSY}" && ( "${GUITOOL_BACKEND}" == "yad" || -n "${print_v}" ) ]]; then
+    [[ -n "${scrw_v}" ]] || {
+      res_v="$(el_resolution_get 2>/dev/null)"
+      [[ "${res_v}" == [0-9]*x[0-9]* ]] || res_v="1024x768"
+      scrw_v="${res_v%%x*}"; scrh_v="${res_v#*x}"
+    }
     posx_v="${GUITOOL_POSX:-50}"; posy_v="${GUITOOL_POSY:-50}"
     [[ "${posx_v}" != *[!0-9]* ]] || posx_v=50
     [[ "${posy_v}" != *[!0-9]* ]] || posy_v=50
@@ -402,8 +436,9 @@ guitool_size_get(){
     posy_v=$(( scrh_v * posy_v / 100 ))
   fi
 
-  GUITOOL_SIZE_a=( "--width=${w_v}" )
-  [[ ${h_v} -gt 0 ]] && GUITOOL_SIZE_a+=( "--height=${h_v}" )
+  # omit dimensions already passed inline in GUITOOL_USEROPTS_a (applied via guitool_opts_apply)
+  [[ -z "${user_w_v}" ]] && GUITOOL_SIZE_a+=( "--width=${w_v}" )
+  [[ -z "${user_h_v}" && ${h_v} -gt 0 ]] && GUITOOL_SIZE_a+=( "--height=${h_v}" )
   if [[ "${GUITOOL_BACKEND}" == "yad" && -n "${GUITOOL_POSX}${GUITOOL_POSY}" ]]; then
     GUITOOL_SIZE_a+=( "--posx=${posx_v}" "--posy=${posy_v}" )
   fi
@@ -450,7 +485,7 @@ guitool_text(){
 #===============================================================================
 guitool_prepare(){
   local feature_v="${1}" support_v="${2:-yad zenity dialog}"
-  local bin_v="${guitool%% *}" backend_v pick_v="" tool_v version_v gui_ok_v=""
+  local bin_v="${guitool%% *}" backend_v pick_v="" tool_v version_v gui_ok_v="" center_v="${GUITOOL_CENTER:-1}" opt_v
   local extra_a=()
 
   [[ -z "${bin_v}" ]] && bin_v="yad"
@@ -504,10 +539,13 @@ guitool_prepare(){
         version_v="$("${GUITOOL_BIN}" --version 2>/dev/null)"
         [[ "${version_v}" == *GTK*" 2."* ]] && GUITOOL_YAD_GTK=2 || GUITOOL_YAD_GTK=3
       fi
+      for opt_v in "${GUITOOL_USEROPTS_a[@]}"; do
+        [[ "${opt_v}" == "--no-center" ]] && center_v=0
+      done
       GUITOOL_CMD_a+=( --title="${GUITOOL_TITLE}" --borders="${GUITOOL_BORDERS:-15}" )
       [[ -r "${GUITOOL_ICON}" ]] && GUITOOL_CMD_a+=( --window-icon="${GUITOOL_ICON}" )
-      # --center is skipped when an explicit percentage position is given
-      [[ "${GUITOOL_CENTER:-1}" == "1" && -z "${GUITOOL_POSX}" && -z "${GUITOOL_POSY}" ]] && GUITOOL_CMD_a+=( --center )
+      # --center is skipped when --no-center or an explicit percentage position is given
+      [[ "${center_v}" == "1" && -z "${GUITOOL_POSX}" && -z "${GUITOOL_POSY}" ]] && GUITOOL_CMD_a+=( --center )
       # window layer for layered / splash-like windows
       [[ -n "${GUITOOL_LAYER}" ]] && GUITOOL_CMD_a+=( --layer="${GUITOOL_LAYER}" )
       # process control: parent signal, pid report, always print results
@@ -666,7 +704,7 @@ guitool_message(){
 #===============================================================================
 guitool_working(){
   local action_v="${1}" msg_v="${2}" pid_f="${TMPDIR:-/tmp}/.guitool-${USER}-$$.pid" pid_v n_v
-  local opt_a=()
+  local opt_a=() GUITOOL_USEROPTS_a=()
 
   case "${action_v}" in
     status)
@@ -1476,6 +1514,7 @@ guitool_buildlist(){
   [[ $# -eq 0 ]] && { el_error "guitool_buildlist: no items given"; return 1; }
 
   guitool_prepare buildlist "yad zenity dialog" || return 1
+  guitool_opts_apply "${GUITOOL_USEROPTS_a[@]}"
   guitool_size_get list
   text_v="$(guitool_text "${text_v}")"
 
@@ -1566,12 +1605,13 @@ guitool_html(){
 #                 selected backend and add them to the command. Options not
 #                 supported by the backend are skipped with an el_debug note
 #    PARAMETERS:  options: title width height timeout window-icon icon
-#                 ok-label cancel-label posx posy (--key=value) and modal (bare)
+#                 ok-label cancel-label posx posy (--key=value) and bare flags
+#                 modal, no-center, on-top
 #       RETURNS:  0
 #       EXAMPLE:  guitool_opts_apply --width=300 --title="My dialog"
 #===============================================================================
 guitool_opts_apply(){
-  local opt_v key_v val_v
+  local opt_v key_v val_v last_w_v="" last_h_v=""
   local add_a=()
 
   for opt_v in "${@}" ; do
@@ -1581,8 +1621,8 @@ guitool_opts_apply(){
     case "${key_v}:${GUITOOL_BACKEND}" in
       --title:yad|--title:zenity)      add_a+=( --title="${val_v}" ) ;;
       --title:dialog)                  add_a+=( --title "${val_v}" ) ;;
-      --width:yad|--width:zenity)      add_a+=( --width="${val_v}" ) ;;
-      --height:yad|--height:zenity)    add_a+=( --height="${val_v}" ) ;;
+      --width:yad|--width:zenity)      last_w_v="${val_v}" ;;
+      --height:yad|--height:zenity)    last_h_v="${val_v}" ;;
       --timeout:yad|--timeout:zenity)  add_a+=( --timeout="${val_v}" ) ;;
       --timeout:dialog)                add_a+=( --timeout "${val_v}" ) ;;
       --window-icon:yad)               add_a+=( --window-icon="${val_v}" ) ;;
@@ -1609,12 +1649,21 @@ guitool_opts_apply(){
       --cancel-label:zenity)           add_a+=( --cancel-label="${val_v}" ) ;;
       --cancel-label:dialog)           add_a+=( --cancel-label "${val_v}" ) ;;
       --modal:zenity)                  add_a+=( --modal ) ;;
+      --on-top:yad)                    add_a+=( --on-top ) ;;
+      --on-top:zenity|--on-top:dialog)
+        # zenity and dialog have no always-on-top flag: documented no-op
+        el_debug "guitool: ${key_v} skipped, not supported in ${GUITOOL_BACKEND}"
+        ;;
+      --no-center:*)                   ;;   # handled in guitool_prepare
       --posx:yad|--posy:yad)           add_a+=( "${key_v}=${val_v}" ) ;;
       *)
         el_debug "guitool: ${key_v} skipped, not supported in ${GUITOOL_BACKEND}"
         ;;
     esac
   done
+
+  [[ -n "${last_w_v}" ]] && add_a+=( --width="${last_w_v}" )
+  [[ -n "${last_h_v}" ]] && add_a+=( --height="${last_h_v}" )
 
   [[ ${#add_a[@]} -eq 0 ]] && return 0
   GUITOOL_CMD_a+=( "${add_a[@]}" )
@@ -1990,8 +2039,8 @@ guitool(){
   local GUITOOL_USEROPTS_a=()
   while [[ $# -gt 0 && "${1}" == --* ]] ; do
     case "${1}" in
-      --*=*|--modal)  GUITOOL_USEROPTS_a+=( "${1}" ) ; shift ;;
-      *)              break ;;
+      --*=*|--modal|--no-center|--on-top)  GUITOOL_USEROPTS_a+=( "${1}" ) ; shift ;;
+      *)                                   break ;;
     esac
   done
   local mode_v="${1}" msg_v="${2}" kind_v="" left_v="" right_v="" third_v="" details_v="" support_v="yad zenity dialog"

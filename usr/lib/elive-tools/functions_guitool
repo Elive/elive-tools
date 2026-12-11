@@ -3,7 +3,7 @@
 #===============================================================================
 # guitool - GUI-tool agnostic dialogs for bash and zsh (yad / zenity / dialog / gum)
 #
-# Source this file, then (optionally) choose the tool:  guitool="yad"  (default)
+# Source this file, then (optionally) choose the backend:  GUITOOL_BACKEND=yad  (default)
 #
 # guitool help                # full usage, written to be fed to AI agents too
 # guitool MODE "message" [args]
@@ -108,7 +108,7 @@ guitool_run(){
 # set the default frontend
 #
 if [[ -n "${DISPLAY}" ]] ; then
-    guitool="${guitool:-yad}"
+    GUITOOL_BACKEND="${GUITOOL_BACKEND:-${guitool:-yad}}"
 elif [[ -n "${TERM}" ]] ; then
     # without access to the graphical system use the basic TUI frontend:
     # gum, falling back to dialog when gum is not installed (error if none)
@@ -116,9 +116,9 @@ elif [[ -n "${TERM}" ]] ; then
         el_warning "we are not in an interactive terminal? $0"
     fi
     if command -v gum >/dev/null 2>&1; then
-        guitool="${guitool:-gum}"
+        GUITOOL_BACKEND="${GUITOOL_BACKEND:-${guitool:-gum}}"
     elif command -v dialog >/dev/null 2>&1; then
-        guitool="${guitool:-dialog}"
+        GUITOOL_BACKEND="${GUITOOL_BACKEND:-${guitool:-dialog}}"
     else
         el_error "guitool: neither gum nor dialog is available in the terminal"
     fi
@@ -138,10 +138,13 @@ GUITOOL - one wrapper for yad, zenity and dialog (bash and zsh, sourceable)
 
 LOAD
   source /usr/lib/elive-tools/functions_guitool
-  guitool=yad|zenity|dialog|gum   tool used for every call (default: yad on a
-  graphical session, gum in a plain terminal). Fallback scale:
+  GUITOOL_BACKEND=yad|zenity|dialog|gum  backend used for every call (default:
+  yad on a graphical session, gum in a plain terminal). Fallback scale:
   yad -> zenity -> gum -> dialog (with a display start at yad, without it
-  start at gum; gum goes to dialog, then error if dialog is absent too)
+  start at gum; gum goes to dialog, then error if dialog is absent too).
+  After the first call this variable holds the backend actually in use.
+  The legacy "guitool=" variable is still honored but deprecated: it
+  collides with the "guitool" function name in bash.
   Only the "guitool" entry point and guitool_* functions are added to the
   environment; every option is read from GUITOOL_* variables at call time.
   Check that it is loaded with:  type guitool  (or: command -v guitool)
@@ -548,7 +551,7 @@ guitool_text(){
 #===============================================================================
 guitool_prepare(){
   local feature_v="${1}" support_v="${2:-yad zenity dialog}"
-  local bin_v="${guitool%% *}" backend_v pick_v="" tool_v version_v gui_ok_v="" center_v="${GUITOOL_CENTER:-1}" opt_v
+  local bin_v="${GUITOOL_BACKEND:-${guitool%% *}}" backend_v pick_v="" tool_v version_v gui_ok_v="" center_v="${GUITOOL_CENTER:-1}" opt_v
   local extra_a=()
 
   # default frontend, decided at every call: graphical when there is a real

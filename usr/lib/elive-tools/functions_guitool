@@ -97,11 +97,17 @@ if [[ -n "${DISPLAY}" ]] ; then
     guitool="${guitool:-yad}"
 elif [[ -n "${TERM}" ]] ; then
     # without access to the graphical system use the basic TUI frontend:
-    # gum falls back to dialog (the complete one) when a widget is not supported
+    # gum, falling back to dialog when gum is not installed (error if none)
     if ! (( ${is_interactive:-0} )) ; then
         el_warning "we are not in an interactive terminal? $0"
     fi
-    guitool="${guitool:-gum}"
+    if command -v gum >/dev/null 2>&1; then
+        guitool="${guitool:-gum}"
+    elif command -v dialog >/dev/null 2>&1; then
+        guitool="${guitool:-dialog}"
+    else
+        el_error "guitool: neither gum nor dialog is available in the terminal"
+    fi
 fi
 
 
@@ -119,7 +125,9 @@ GUITOOL - one wrapper for yad, zenity and dialog (bash and zsh, sourceable)
 LOAD
   source /usr/lib/elive-tools/functions_guitool
   guitool=yad|zenity|dialog|gum   tool used for every call (default: yad on a
-  graphical session, gum in a plain terminal; gum falls back to dialog)
+  graphical session, gum in a plain terminal). Fallback scale:
+  yad -> zenity -> gum -> dialog (with a display start at yad, without it
+  start at gum; gum goes to dialog, then error if dialog is absent too)
   Only the "guitool" entry point and guitool_* functions are added to the
   environment; every option is read from GUITOOL_* variables at call time.
 
@@ -513,11 +521,12 @@ guitool_prepare(){
       el_error "guitool: '${feature_v}' not implemented in ${backend_v}"
       return 1
     fi
-    # gum falls back to dialog (the complete TUI) before the graphical tools;
-    # without a display the TUI tools are tried first
-    local chain_v="yad zenity dialog"
+    # preference scale: yad -> zenity -> gum -> dialog (starting at gum when
+    # there is no display); gum always falls back to dialog, and if there is
+    # no dialog either the final error below is returned
+    local chain_v="yad zenity gum dialog"
     if [[ "${backend_v}" == "gum" ]] ; then
-      chain_v="dialog yad zenity"
+      chain_v="dialog"
     elif [[ -z "${DISPLAY}" ]] ; then
       chain_v="gum dialog"
     fi
@@ -1838,12 +1847,12 @@ guitool_dialog(){
             ;;
           dialog)
             [[ "${mode_v}" == "password" ]] && opt_a=( --insecure --passwordbox ) || opt_a=( --inputbox )
-            out_v="$("${GUITOOL_CMD_a[@]}" "${opt_a[@]}" "${msg_v}" 0 0 "${1}")"
+            out_v="$("${GUITOOL_CMD_a[@]}" "${opt_a[@]}" "${msg_v}" 0 0 "${1:-}")"
             rc_v=$?
             ;;
           *)
             [[ "${mode_v}" == "password" ]] && opt_a=( --hide-text )
-            out_v="$("${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --entry --text="${msg_v}" --entry-text="${1}" "${opt_a[@]}")"
+            out_v="$("${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --entry --text="${msg_v}" --entry-text="${1:-}" "${opt_a[@]}")"
             rc_v=$?
             ;;
         esac
@@ -2120,6 +2129,9 @@ guitool_dialog(){
         opt_a=( --splash --undecorated --skip-taskbar --no-buttons --no-escape )
         [[ -n "${secs_v}" ]] && opt_a+=( --timeout="${secs_v}" )
         "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --text="${msg_v}" "${opt_a[@]}" >/dev/null 2>&1 &
+      elif [[ "${GUITOOL_BACKEND}" == "dialog" ]] ; then
+        # dialog has no splash window: a self-closing msgbox is shown instead
+        "${GUITOOL_CMD_a[@]}" --timeout "${secs_v:-5}" --msgbox "${msg_v}" 0 0
       else
         opt_a=( --info --text="${msg_v}" --timeout="${secs_v:-5}" )
         "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" "${opt_a[@]}" >/dev/null 2>&1 &

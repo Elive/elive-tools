@@ -5299,6 +5299,13 @@ if [[ -n "$ZSH_VERSION" ]] ; then
 fi
 
 # set defaults for guis
+
+# FIXME: deleteme after the full migration to guitool and all we don't use anymore the variable $guitool from any of the repos
+[[ -z "$zenity" ]] && [[ -x "/usr/bin/zenity" ]] && zenity="/usr/bin/zenity --icon=/usr/share/icons/gnome/256x256/apps/logo-elive.png"
+[[ -z "$yad" ]] && [[ -x "/usr/bin/yad" ]] && yad="/usr/bin/yad --borders=15 --center --image=logo-elive"
+# set a default guitool compatible with the scripts
+guitool="$zenity"  # default GUI tool (zenity, yad, etc)
+
 source /usr/lib/elive-tools/functions_guitool
 
 # always know the debian version

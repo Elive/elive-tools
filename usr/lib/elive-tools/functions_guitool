@@ -134,19 +134,24 @@ fi
 #===============================================================================
 guitool_help(){
   cat <<'EOF'
-GUITOOL - one wrapper for yad, zenity and dialog (bash and zsh, sourceable)
+GUITOOL - one wrapper for yad, zenity, dialog and gum (bash and zsh, sourceable)
 
 LOAD
   source /usr/lib/elive-tools/functions_guitool
-  GUITOOL_BACKEND=yad|zenity|dialog|gum  backend used for every call (default:
-  yad on a graphical session, gum in a plain terminal). Fallback scale:
-  yad -> zenity -> gum -> dialog (with a display start at yad, without it
-  start at gum; gum goes to dialog, then error if dialog is absent too).
-  After the first call this variable holds the backend actually in use.
+  GUITOOL_BACKEND=yad|zenity|dialog|gum  requested backend (default at load/call
+  time: yad when DISPLAY is set, gum in a plain terminal if installed, else
+  dialog). Fallback order:
+    with DISPLAY:    yad -> zenity -> gum -> dialog
+    without DISPLAY: gum -> dialog
+    GUITOOL_BACKEND=gum: falls back directly to dialog (then error if absent)
   The legacy "guitool=" variable is still honored but deprecated: it
   collides with the "guitool" function name in bash.
-  Only the "guitool" entry point and guitool_* functions are added to the
-  environment; every option is read from GUITOOL_* variables at call time.
+  Note: "guitool ..." keeps GUITOOL_BACKEND local so your shell variable is not
+  overwritten on fallback; backend availability and X11 checks are cached per
+  process for speed.
+  If Elive's helper API (el_info, el_warning, el_error, el_debug, eval_gettext,
+  el_resolution_get, el_add_on_exit, el_check_variables, el_dependencies_*)
+  is not loaded, lightweight stderr/stdout shims are defined automatically.
   Check that it is loaded with:  type guitool  (or: command -v guitool)
   (do not use "which guitool" in bash: there "which" is an external binary
   that only searches PATH and cannot see shell functions; in zsh "which" is
@@ -155,37 +160,73 @@ LOAD
 CALL
   guitool [OPTIONS...] MODE "message" [args...]
   The result is printed to stdout: capture it with value="$(guitool entry ...)".
-  Return code: 0 = accepted/yes/ok, 1 = cancelled/no/error.
-  Standard options can be
-  given before MODE and are translated per backend (skipped with a debug
-  message when unsupported):
-    --title=TEXT           window title (Y, Z, D)
-    --width=N --height=N   window size in pixels (Y, Z; ignored by D)
+  Return code: 0 = accepted/yes/ok, 1 = cancelled/no/error (exception:
+  "question3" returns 0 = 1st button, 1 = 2nd button, 2 = 3rd/Cancel/Esc).
+  Standard options can be given before MODE and are translated per backend
+  (skipped with an el_debug message when unsupported; ignored by gum):
+    --title=TEXT           window title (Y, Z, D; also "--title TEXT")
+    --width=N --height=N   window size in pixels (Y, Z; also "--width N" / "--height N")
     --timeout=N            auto-close after N seconds (Y, Z, D)
     --window-icon=PATH     window icon (Y, Z; alias: --icon=PATH)
     --image=PATH           dialog image/icon (Y)
     --ok-label=TEXT        positive/OK button label (Y, Z, D)
     --cancel-label=TEXT    negative/Cancel button label (Y, Z, D)
-    --posx=N --posy=N      window position in pixels (Y)
+    --posx=N --posy=N      window position in PIXELS (Y; env vars use % instead)
     --no-center --on-top   disable centering / keep above (Y)
     --modal                modal window (Z)
+  Option parsing scope: "guitool" accepts any --key=value and the bare flags
+  above before MODE; "guitool_list" and "guitool_form" accept leading
+  --width/--height/--title/--modal/--no-center/--on-top; other guitool_*
+  functions read GUITOOL_* variables or receive options when called via
+  "guitool [OPTIONS...] MODE ...".
   Examples:
     guitool --width=800 --height=400 --title="T" --timeout=20 info "msg"
     guitool --window-icon=/path/icon.png --no-center info "msg"
     guitool --ok-label="Select" --cancel-label="Ignore" question "msg"
-  The question modes (question, yesnoquestion, rebootwanted,
-  yesnoquestioninv, yesnoquestioninvbutcontinue) also accept optional
-  positional button labels after the message:
-    guitool question "msg" "Left label" "Right label"
-  (same effect as --cancel-label / --ok-label)
-  Both arguments and GUITOOL_* variables are available; arguments are
+  Both CLI arguments and GUITOOL_* variables are available; arguments are
   preferred, and if a GUITOOL_* variable is set it overrides the argument.
-  Messages accept Pango markup (<b>..</b>); the dialog backend strips it.
+  Messages accept Pango markup (<b>..</b>); dialog and gum strip tags/entities.
   If the chosen tool lacks a feature, is missing, or has no usable X display
-  (yad/zenity) or terminal (dialog/gum), guitool warns and falls back to
-  another tool (gum falls back to dialog first). Set GUITOOL_FALLBACK_YAD=0
-  to get an error instead.
+  (yad/zenity) or TTY (dialog/gum), guitool warns and falls back to another
+  tool. Set GUITOOL_FALLBACK_YAD=0 to fail with an error instead.
   Tools legend: Y = yad, Z = zenity, D = dialog, G = gum (basic TUI).
+
+MESSAGES & QUESTIONS
+  info|error|warning "msg" [details]
+    Optional 2nd arg adds technical details (supports \n escapes): shown in a
+    collapsed "Details" expander in yad, or appended after "-----" otherwise.
+  question|yesnoquestion "msg" [left_no] [right_yes]         -> rc 0=right, 1=left
+  rebootwanted "msg" [left_continue] [right_reboot]          -> rc 0=reboot, 1=continue
+  yesnoquestioninv "msg" [left_yes] [right_no]               -> rc 0=left, 1=right(default)
+  yesnoquestioninvbutcontinue "msg" [left_yes] [right_no]    -> rc 0=left, 1=right(default)
+  question3 "msg" [btn1_yes] [btn2_no] [btn3_cancel]         -> rc 0=btn1, 1=btn2, 2=btn3/Esc
+    (zenity emulates 3 buttons with two chained yes/no dialogs)
+
+SIMPLE DIALOGS & PROGRESS
+  entry "msg" [default] [item1 item2 ...]  extra items enable completion (Y, Z)
+  password "msg" [default]                 masked text input
+  confirm "msg" [word]                     repeats until word (default YES) is typed
+  number "msg" [min max def step prec]     defaults: 0 100 min 1 0 (Z uses scale)
+  scale "msg" [min max value step]         defaults: 0 100 50 1
+  calendar "msg" [YYYY-MM-DD]              default: today; outputs YYYY-MM-DD
+  time "msg" [HH:MM:SS]                    default: now; outputs HH:MM:SS (Y, D)
+  color "" [initial]                       outputs #rrggbb (Y, Z; Y supports alpha/rgb)
+  font "" [initial]                        font chooser (Y only)
+  file|files|dir|save "title" [start] ["Label | *.ext" ...]
+    files (Y, Z) allows multi-select and prints one path per line.
+  text "title" "content" | textfile "title" /path | textedit "title" [initial]
+    text/textfile are read-only viewers; textedit outputs the edited text (Y, Z, D).
+  log "title"                              reads stdin live and autoscrolls (Y, Z, D)
+  progress "msg" [pulsate] [nocancel] [autokill]
+    Reads stdin ("percent" or "#status text"); auto-closes at 100%.
+    autokill (Y only) kills the subshell pipeline on cancel.
+  countdown "msg" [seconds]                default 10s; rc 0=finished, 1=cancelled
+  splash "msg" [seconds] [pulsate]
+    Runs in the background (returns immediately) on Y/Z; synchronous on D.
+    Default timeout: 5s (Z, D), 10s with pulsate (Y), persistent if omitted on Y.
+  working_start ["msg"] ; working_stop     background pulsating status bar
+  dnd "msg" | icons "msg" [dir] | print "title" file [TEXT|IMAGE|RAW]   (Y only)
+  html "" "URL|file|<raw html>"            opens in elsurf (installs if missing)
 
 WIDGETS
  (the full reference table of every widget is appended at the end of this
@@ -193,8 +234,12 @@ WIDGETS
 
 LIST
   guitool list "msg" [--column=X ...] [options] cells...   (single-selection shortcut)
-  guitool_list [--text T] [--mode single|multiple|checklist|radiolist|tree|treecheck]
-               [--columns "A|B"] [--print-column N|all] -- cell cell ...
+  guitool_list [--width N] [--height N] [--title T] [--text T]
+               [--mode single|multiple|checklist|radiolist|tree|treecheck]
+               [--columns "A|B" | --column A --column B] [--print-column N|all]
+               [--limit N] [--tail] [--listen] [--editable] [--expanded]
+               [--row-action CMD] [--dclick-action CMD] [--search-column N]
+               -- cell cell ...
   In checklist/radiolist rows the FIRST cell is TRUE/FALSE (preselected state)
   and the default print column is 2 (1 otherwise). Prints one value per line.
   dialog prints only the first data column (tag).
@@ -203,6 +248,8 @@ LIST
   each row is "id[:parent]", the SECOND one is TRUE/FALSE, then the cells.
   Column names accept a yad type suffix: "Icon:IMG", "Tip:TIP", "Bar:BAR"
   (icons, tooltips and per-row progress bars; stripped for zenity/dialog).
+  gum supports single/multiple/checklist/radiolist with 1 data column and no
+  extra yad/listen options.
   Extra options (yad, except where noted):
     --limit N            keep only the last N rows
     --tail               autoscroll to the end
@@ -212,8 +259,8 @@ LIST
     --dclick-action CMD  command run on double click
     --expanded           (tree) expand every branch at startup
     --search-column N    quick search column: typing filters the rows (yad, 0 = off)
-  If no cells are given and stdin is a pipe, the rows are read from stdin
-  (one cell per line), like the old "printf ... | zenity --list" calls;
+  If no cells are given and stdin is a pipe (without --listen), rows are read
+  from stdin (one cell per line, blank lines skipped), like "printf ... | zenity --list";
   with --listen the rows are streamed live into the dialog instead.
 
 CONSENT
@@ -221,8 +268,9 @@ CONSENT
   Text viewer with a mandatory "I accept" checkbox (yad: form CHK field,
   zenity: --text-info --checkbox, dialog: textbox + yesno). The dialog is
   repeated until the user accepts it; refused or cancelled = return code 1.
-  No default window size is applied (pass --width/--height to set one);
-  yad shows a default warning image, override it with --image=...
+  No default window size is applied (call via "guitool --width=.. --height=..
+  consent ..." or set GUITOOL_WIDTH/GUITOOL_HEIGHT); yad shows a warning image
+  by default (override with --image=... or GUITOOL_CONSENT_IMAGE).
 
 BUILDLIST
   guitool_buildlist "msg" item...        (+item = preselected)
@@ -232,14 +280,15 @@ BUILDLIST
   items, one per line; rc 0 = accepted, 1 = cancelled.
 
 FORM
-  guitool_form ["msg"] "type|Label|default" ...      values joined by "|" on stdout
-  (the message is optional: if the first argument is a field spec, the
-   fields start right away and no message is shown)
+  guitool_form [OPTIONS...] [--changed-action CMD] ["msg"] "type|Label|default" ...
+  Values are printed joined by "|" on stdout (dates as YYYY-MM-DD).
+  The message is optional: if the first argument is a valid "type|..." spec,
+  no message is shown and the fields start right away.
   types: entry password readonly number check combo comboedit date file dir
-         color font scale text label
+         color font scale text label btn
   defaults: combo "^low!mid!high" (^ = preselected), number "5!0..100!1"
-            (value!min..max!step), check TRUE|FALSE. Labels must not contain
-            ":" or "|".
+            (value!min..max!step), check TRUE|FALSE, btn "@shell command" (yad-only).
+            Labels must not contain ":" or "|".
   zenity: entry password date combo text only. dialog: entry password only.
   Option: --changed-action CMD (yad): CMD runs when a check/combo/switch
   changes (args: field number, value); every line "M:value" of its output
@@ -249,7 +298,7 @@ FORM
 
 NOTEBOOK / PANED (yad only)
   guitool_notebook [--text T] "Tab1" spec... -- "Tab2" spec... -- ...
-  guitool_paned  [--text T] "Left" spec...  -- "Right" spec...
+  guitool_paned    [--text T] "Left" spec... -- "Right" spec...
   One output line per tab/pane, values joined by "|". Every spec is a form field.
 
 WIZARD (yad and dialog)
@@ -258,23 +307,35 @@ WIZARD (yad and dialog)
   shows "Finish"); the values of every field are kept when going back.
   Every spec is a form field "type|Label|default" (see FORM). Output: one
   line per step with its values joined by "|" (0 accepted, 1 cancelled;
-  zenity falls back to dialog).
+  zenity falls back to dialog). Note: the window title uses GUITOOL_TITLE;
+  each step shows "Step (step N/M)".
 
 MULTIPROGRESS (yad only)
   guitool_multiprogress "msg" "Bar1" "Bar2" ...      stdin: "N:percent" or "N:#label"
 
+NOTIFICATIONS (tray icon vs desktop popup)
+  guitool_notification "tooltip" [icon] [click_cmd] [secs] [menu]
+    System tray icon (Y, Z; click_cmd and menu are yad-only, menu syntax:
+    "Label1!cmd1|Label2!cmd2"). When secs is given, runs in background and
+    auto-closes after secs seconds.
+  guitool_notify "title" [body] [icon] [secs=5] [urgency=low|normal|critical]
+    Real desktop popup bubble via notify-send; if notify-send is unavailable,
+    falls back to a self-closing "guitool info" dialog.
+
 ENVIRONMENT VARIABLES (short reference; prefer CLI arguments when available)
   When set, GUITOOL_* variables override matching CLI arguments:
-  General:  GUITOOL_TITLE (Elive), GUITOOL_ICON, GUITOOL_BORDERS (yad, 15),
-            GUITOOL_FALLBACK_YAD (1|0), GUITOOL_DRY_RUN (0|1, 1 = print the
-            backend commands instead of running them), GUITOOL_NO_MARKUP (1),
-            GUITOOL_WORKINGSTART_WANTED (1), GUITOOL_TIMEOUT (secs, yad:
-            auto-close with a countdown bar, bottom by default),
+  General:  GUITOOL_BACKEND (yad|zenity|dialog|gum), GUITOOL_TITLE (Elive),
+            GUITOOL_ICON, GUITOOL_BORDERS (yad, 15), GUITOOL_FALLBACK_YAD (1|0),
+            GUITOOL_DRY_RUN (0|1, 1 = print backend commands as "DRY-RUN: ..."
+            to stderr with rc 0 and empty stdout), GUITOOL_NO_MARKUP (1),
+            GUITOOL_WORKINGSTART_WANTED (1), GUITOOL_WORKING_HOOK (func_name
+            handling "status|start|stop" and optional msg),
+            GUITOOL_TIMEOUT (secs, yad adds countdown bar),
             GUITOOL_TIMEOUT_INDICATOR (yad: top|bottom|left|right),
-            GUITOOL_PULSE_INTERVAL (0.5), GUITOOL_EXTRA_OPTS (raw flags)
+            GUITOOL_PULSE_INTERVAL (1.0), GUITOOL_EXTRA_OPTS (raw flags)
   Size/pos: GUITOOL_WIDTH / GUITOOL_HEIGHT (px, 0=auto), GUITOOL_SIZE_PERCENT (50),
             GUITOOL_AUTO_SIZE (0=skip defaults), GUITOOL_CENTER (1|0, yad),
-            GUITOOL_POSX / GUITOOL_POSY (yad, % of screen)
+            GUITOOL_POSX / GUITOOL_POSY (yad, % of screen 0..100)
   Yad extra: GUITOOL_SHOW_URI (1), GUITOOL_LAYER (background|bottom|top|overlay),
             GUITOOL_KILL_PARENT (1|sig), GUITOOL_PRINT_PID (file|1),
             GUITOOL_ALWAYS_PRINT_RESULT (1), GUITOOL_COLOR_MODE (hex|rgb),
@@ -284,16 +345,28 @@ ENVIRONMENT VARIABLES (short reference; prefer CLI arguments when available)
             GUITOOL_CONSENT_IMAGE (icon/image for consent)
 
 TESTING
-  guitool_testgui [yad|zenity|dialog] [name-filter]
-  Demo of every mode with the chosen tool, each result shown with el_info.
+  GUITOOL_BACKEND=yad guitool_testgui "" [name-filter]
+  Demo of every widget with the active backend ($1 is reserved/unused; $2 filters
+  test names by substring), showing each return code and stdout via el_info.
 
 NOTES FOR AGENTS
  - Always quote the message; capture stdout with $( ) and check the return code.
- - In the *inv* modes the positive answer is the LEFT button and the safe
-   answer (No) is the right/default one.
+ - Use GUITOOL_DRY_RUN=1 to inspect the exact backend command lines on stderr
+   without launching a GUI/TUI or needing X11/TTY.
+ - Use "guitool <mode>" when passing generic CLI flags (--width, --timeout,
+   --ok-label, etc.); direct guitool_* helpers mostly rely on GUITOOL_* vars.
+ - Return codes are 0 (ok/yes) or 1 (cancel/no/error), except "question3"
+   which returns 0 (1st), 1 (2nd), or 2 (3rd/Cancel/Esc).
+ - In the *inv* modes the positive answer is the LEFT button (rc 0) and the
+   safe answer (No) is the right/default one (rc 1).
  - zenity cannot tell Esc from Cancel: in the *inv* modes Esc counts as "yes".
- - A dialog opened while working_start is active hides the working window
-   first (it can be re-shown with GUITOOL_WORKINGSTART_WANTED=1).
+ - A dialog opened while working_start is active stops the working window
+   first (it is only re-shown if GUITOOL_WORKINGSTART_WANTED=1, and never
+   after "progress" or when "rebootwanted" returns 0).
+ - "guitool_notification" creates a tray icon (NOT a popup bubble); use
+   "guitool_notify" for desktop notification popups.
+ - "splash" returns immediately in the background on yad/zenity, but blocks
+   until timeout/dismissal on dialog.
  - In yad, "pulsate" animates the bar by switching the label text between
    messages ("Working, please wait...", "Almost there...", ...); the speed
    is set with GUITOOL_PULSE_INTERVAL. Data received on stdin is still used.
@@ -2692,8 +2765,9 @@ guitool_testgui(){
 #       EXAMPLE:  guitool list-widgets ; guitool list-widgets progress
 #===============================================================================
 guitool_widgets(){
-  local filter_v="${1:-}" tool_v="${guitool%% *}" name_v tools_v usage_v result_v
-  [[ -z "${tool_v}" ]] && tool_v="yad"
+  local filter_v="${1:-}" tool_v="${GUITOOL_BACKEND:-${guitool:-yad}}" name_v tools_v usage_v result_v
+  tool_v="${tool_v%% *}"
+  tool_v="${tool_v##*/}"
   case "${tool_v}" in
     yad|zenity|dialog|gum) ;;
     *) tool_v="yad" ;;
@@ -2742,21 +2816,21 @@ icons~Y~guitool icons "msg" [dir]~-
 print~Y~guitool print "title" file [TEXT/IMAGE/RAW]~-
 html~-~guitool html "" "URL or HTML content"~elsurf window (0 closed 1 error)
 notification~Y Z~guitool_notification "tooltip" [icon] [cmd] [secs] [menu]~tray icon (click: cmd, right click: menu)
-notify~Y Z D~guitool_notify "title" [body] [icon] [secs] [urgency]~popup bubble (notify-send)
+notify~Y Z D G~guitool_notify "title" [body] [icon] [secs] [urgency]~popup bubble (notify-send, fallback: timed info)
 list~Y Z D G~guitool_list [--text T] [--mode single/multiple/checklist/radiolist/tree/treecheck] [--columns "A|B"|--column C ...] [--print-column N|all] [--limit N|--tail|--listen|--editable|--expanded|--row-action CMD|--dclick-action CMD|--search-column N] -- cells...~one value per line (rows can also be read from stdin; gum: single-column choose modes only)
 list (simple)~Y Z D G~guitool list "msg" [--column=C ...] [--print-column N] cells...~one value per line (single-selection, same as guitool_list --mode single)
 list (tree)~Y D~guitool_list --mode tree --columns "Item" -- "id[:parent]" "cell" ...~selected id (dialog: treeview)
 list (tree+check)~Y~guitool_list --mode treecheck --columns "Pick|Item" -- "id[:parent]" TRUE "cell" ...~selected values (yad only)
 list (types)~Y~guitool_list --columns "Icon:IMG|Tip:TIP|Bar:BAR" -- ...~yad column types: icons, tooltips, bars
-form~Y Z D~guitool_form [--changed-action CMD] "msg" "type|Label|default" ...~values joined by "|" (changed-action: yad)
-splash~Y Z D~guitool splash "msg" [seconds] [pulsate]~borderless splash window ("pulsate": progress window, yad; others: info box)
+form~Y Z D~guitool_form [opts] [--changed-action CMD] ["msg"] "type|Label|default" ...~values joined by "|" (changed-action & extra types: yad)
+splash~Y Z D~guitool splash "msg" [seconds] [pulsate]~borderless splash window (async on Y/Z; "pulsate": yad progress; D: sync info box)
 notebook~Y~guitool_notebook [--text T] "Tab" spec... -- "Tab2" spec...~one line per tab
 paned~Y~guitool_paned [--text T] "Left" spec... -- "Right" spec...~one line per pane
 wizard~Y D~guitool_wizard "Title" "Step" spec... -- "Step2" spec...~one line per step (Back/Next/Finish/Cancel)
 multiprogress~Y~(cmd) | guitool_multiprogress "msg" "Bar1" "Bar2"~0 done 1 cancelled
 help~-~guitool help~full usage text
 list-widgets~-~guitool list-widgets [filter]~this table
-testgui~-~guitool_testgui [yad|zenity|dialog] [filter]~demo of every widget
+testgui~-~GUITOOL_BACKEND=tool guitool_testgui "" [filter]~demo of every widget
 EOF
   return 0
 }

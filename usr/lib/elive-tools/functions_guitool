@@ -146,9 +146,9 @@ LOAD
     GUITOOL_BACKEND=gum: falls back directly to dialog (then error if absent)
   The legacy "guitool=" variable is still honored but deprecated: it
   collides with the "guitool" function name in bash.
-  Note: "guitool ..." keeps GUITOOL_BACKEND local so your shell variable is not
-  overwritten on fallback; backend availability and X11 checks are cached per
-  process for speed.
+  Note: after the first call GUITOOL_BACKEND holds the backend actually in
+  use (updated on fallback); backend availability and X11 checks are cached
+  per process for speed.
   If Elive's helper API (el_info, el_warning, el_error, el_debug, eval_gettext,
   el_resolution_get, el_add_on_exit, el_check_variables, el_dependencies_*)
   is not loaded, lightweight stderr/stdout shims are defined automatically.

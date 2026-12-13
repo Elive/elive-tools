@@ -827,7 +827,7 @@ guitool_prepare(){
 #       EXAMPLE:  guitool_message question "Sure?" "No" "Yes"
 #===============================================================================
 guitool_message(){
-  local kind_v="${1}" text_v="${2}" left_v="${3}" right_v="${4}" third_v="${5}" details_v="${6}" positive_v="${7:-right}" image_v rc_v=0
+  local kind_v="${1}" text_v="${2}" left_v="${3}" right_v="${4}" third_v="${5}" details_v="${6}" positive_v="${7:-right}" image_v rc_v=0 opt_v
   local btn_a=() opt_a=() exp_a=() tmp_f=""
 
   [[ -z "${right_v}" ]] && right_v="$(TEXTDOMAIN="elive-tools" eval_gettext "OK")"
@@ -855,6 +855,12 @@ guitool_message(){
     question) image_v="dialog-question" ;;
     *)        image_v="dialog-information" ;;
   esac
+
+  # an explicit --image= before the mode overrides the kind default
+  # (otherwise the hardcoded --image below would win: yad keeps the last one)
+  for opt_v in "${GUITOOL_USEROPTS_a[@]:-}"; do
+    [[ "${opt_v}" == --image=* ]] && image_v="${opt_v#--image=}"
+  done
 
   case "${GUITOOL_BACKEND}" in
     yad)

@@ -169,6 +169,7 @@ CALL
     --timeout=N            auto-close after N seconds (Y, Z, D)
     --window-icon=PATH     window icon (Y, Z; alias: --icon=PATH)
     --image=PATH           dialog image/icon (Y)
+    --image-on-top         show the --image above the text, not beside it (Y)
     --ok-label=TEXT        positive/OK button label (Y, Z, D)
     --cancel-label=TEXT    negative/Cancel button label (Y, Z, D)
     --posx=N --posy=N      window position in PIXELS (Y; env vars use % instead)
@@ -1941,7 +1942,7 @@ guitool_opts_parse(){
       --width|--height|--title)
         [[ $# -ge 2 ]] || break
         GUITOOL_USEROPTS_a+=( "${1}=${2}" ) ; shift 2 ; shift_v=$(( shift_v + 2 )) ;;
-      --width=*|--height=*|--title=*|--modal|--no-center|--on-top)
+      --width=*|--height=*|--title=*|--modal|--no-center|--on-top|--image-on-top)
         GUITOOL_USEROPTS_a+=( "${1}" ) ; shift ; shift_v=$(( shift_v + 1 )) ;;
       --*=*)
         [[ "${mode_v}" == "any" ]] || break
@@ -2014,6 +2015,11 @@ guitool_opts_apply(){
         fi
         ;;
       --image:yad)                     add_a+=( --image="${val_v}" ) ;;
+      --image-on-top:yad)              add_a+=( --image-on-top ) ;;
+      --image-on-top:zenity|--image-on-top:dialog)
+        # zenity and dialog have no image-on-top flag: documented no-op
+        el_debug "guitool: ${key_v} skipped, not supported in ${GUITOOL_BACKEND}"
+        ;;
       --ok-label:yad)                  add_a+=( --button="${val_v}:0" ) ;;
       --ok-label:zenity)               add_a+=( --ok-label="${val_v}" ) ;;
       --ok-label:dialog)               add_a+=( --ok-label "${val_v}" ) ;;

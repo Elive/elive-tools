@@ -1078,6 +1078,9 @@ guitool_list(){
                         || { columns_v="${col_v}" ; cols_last_v="column" ; }
                       ;;
       --print-column) pcol_v="${2}"; shift 2 ;;
+      --hide-column)  # accepted for compatibility with zenity/yad lists
+                      shift 2 ;;
+      --hide-column=*) shift 1 ;;
       --limit)        limit_v="${2}"; shift 2 ;;
       --tail)         tail_v=1; shift ;;
       --listen)       listen_v=1; shift ;;

@@ -1348,6 +1348,9 @@ guitool_form(){
   # standard options can also follow --changed-action
   guitool_opts_parse "$@"
   shift "${_GUITOOL_OPTS_N}"
+  # allow --image= and other options before fields / message
+  guitool_opts_parse "$@"
+  shift "${_GUITOOL_OPTS_N}"
   # the message is optional: when the first argument is already a field spec
   # ("type|Label|default") no message is shown and the fields start right away
   if [[ $# -gt 0 ]] ; then
@@ -1383,7 +1386,7 @@ guitool_form(){
         [[ "${changed_v}" != "@"* ]] && changed_v="@${changed_v}"
         changed_a+=( --changed-action="${changed_v}" )
       fi
-      out_v="$(guitool_run "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --form --text="${text_v}" --date-format=%Y-%m-%d "${changed_a[@]}" "${GUITOOL_FIELDS_a[@]}" "${GUITOOL_VALUES_a[@]}")"
+      out_v="$(guitool_run "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" "${GUITOOL_USEROPTS_a[@]}" --form --text="${text_v}" --date-format=%Y-%m-%d "${changed_a[@]}" "${GUITOOL_FIELDS_a[@]}" "${GUITOOL_VALUES_a[@]}")"
       rc_v=$?
       out_v="${out_v%|}"
       ;;
@@ -1947,10 +1950,10 @@ guitool_opts_parse(){
   _GUITOOL_OPTS_N=0
   while [[ $# -gt 0 && "${1}" == --* ]] ; do
     case "${1}" in
-      --width|--height|--title)
+      --width|--height|--title|--image)
         [[ $# -ge 2 ]] || break
         GUITOOL_USEROPTS_a+=( "${1}=${2}" ) ; shift 2 ; shift_v=$(( shift_v + 2 )) ;;
-      --width=*|--height=*|--title=*|--modal|--no-center|--on-top|--image-on-top)
+      --width=*|--height=*|--title=*|--image=*|--modal|--no-center|--on-top|--image-on-top)
         GUITOOL_USEROPTS_a+=( "${1}" ) ; shift ; shift_v=$(( shift_v + 1 )) ;;
       --*=*)
         [[ "${mode_v}" == "any" ]] || break

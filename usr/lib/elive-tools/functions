@@ -2312,7 +2312,7 @@ el_sudo(){
             done
 
             if ((is_failed)) && [[ "${DISPLAY}" = ":0.0" || "${DISPLAY}" = ":0" ]] ; then
-                guitool error
+                guitool error "$( eval_gettext "Wrong password" )"
             fi
         else
             if ((is_interactive)) ; then

@@ -2541,7 +2541,7 @@ guitool(){
       third_v="${3:-$(TEXTDOMAIN="elive-tools" eval_gettext "Cancel")}"
       shift $(( $# < 3 ? $# : 3 ))
       ;;
-    entry|password|number|file|dir|save|calendar|scale|text|textfile|textedit|progress|log|countdown|splash|confirm|consent|buildlist|list) ;;
+    entry|password|number|file|dir|save|calendar|scale|text|textfile|textedit|progress|log|countdown|splash|confirm|consent|buildlist|list|form) ;;
     time)                       support_v="yad dialog" ;;
     color|files)                support_v="yad zenity" ;;
     font|dnd|icons|print|html)  support_v="yad" ;;
@@ -2577,6 +2577,12 @@ guitool(){
   # buildlist has its own row handling (dual-list builder)
   if [[ "${mode_v}" == "buildlist" ]] ; then
     guitool_buildlist "${msg_v}" "$@"
+    return $?
+  fi
+
+  # form is a dispatcher for guitool_form
+  if [[ "${mode_v}" == "form" ]] ; then
+    guitool_form "${msg_v}" "$@"
     return $?
   fi
 

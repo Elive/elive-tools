@@ -1760,15 +1760,15 @@ el_aptget_update(){
         el_aptget check 1>/dev/null
 
         if [[ "$UID" = 0 ]] ; then
-            if [[ "${DISPLAY}" = ":0.0" || "${DISPLAY}" = ":0" ]] && ! ((is_quiet)) && [[ -n "$guitool" ]]  ; then
-                { apt-get update || apt-get update ; } | $guitool --progress --pulsate --percentage=0 --auto-close --text="$message_updating"
+            if [[ "${DISPLAY}" = ":0.0" || "${DISPLAY}" = ":0" ]] && ! ((is_quiet)) ; then
+                { apt-get update || apt-get update ; } | guitool progress "$message_updating" pulsate nocancel
             else
                 el_aptget update || el_aptget update
             fi
         else
             if el_check_sudo_automated ; then
-                if [[ "${DISPLAY}" = ":0.0" || "${DISPLAY}" = ":0" ]] && ! ((is_quiet)) && [[ -n "$guitool" ]] ; then
-                    sudo -H -n apt-get update || sudo -H -n apt-get update | $guitool --progress --pulsate --percentage=0 --auto-close --text="$message_updating"
+                if [[ "${DISPLAY}" = ":0.0" || "${DISPLAY}" = ":0" ]] && ! ((is_quiet)) ; then
+                    sudo -H -n apt-get update || sudo -H -n apt-get update | guitool progress "$message_updating" pulsate nocancel
                 else
                     sudo -H -n apt-get update || sudo -H -n apt-get update
                 fi
@@ -1781,14 +1781,14 @@ el_aptget_update(){
                     for i in 1 2
                     do
                         if command -v gksu >/dev/null 2>&1 ; then
-                            if ( set -o pipefail ; gksu apt-get update | $guitool --progress --pulsate --percentage=0 --auto-close --text="$message_updating" ) ; then
+                            if ( set -o pipefail ; gksu apt-get update | guitool progress "$message_updating" pulsate nocancel ) ; then
                                 unset is_failed
                                 break
                             else
                                 is_failed=1
                             fi
                         elif command -v pkexec >/dev/null 2>&1 ; then
-                            if ( set -o pipefail ; pkexec apt-get update | $guitool --progress --pulsate --percentage=0 --auto-close --text="$message_updating" ) ; then
+                            if ( set -o pipefail ; pkexec apt-get update | guitool progress "$message_updating" pulsate nocancel ) ; then
                                 unset is_failed
                                 break
                             else
@@ -1801,7 +1801,7 @@ el_aptget_update(){
                     done
 
                     if ((is_failed)) && [[ "${DISPLAY}" = ":0.0" || "${DISPLAY}" = ":0" ]] ; then
-                        timeout 40 $guitool --error --text="${SOURCE}: $( eval_gettext "Wrong password" )"
+                        guitool error "${SOURCE}: $( eval_gettext "Wrong password" )"
                     fi
 
                 else
@@ -2312,7 +2312,7 @@ el_sudo(){
             done
 
             if ((is_failed)) && [[ "${DISPLAY}" = ":0.0" || "${DISPLAY}" = ":0" ]] ; then
-                timeout 40 $guitool --error # --text="${SOURCE}: $( eval_gettext "Wrong password" )"
+                guitool error
             fi
         else
             if ((is_interactive)) ; then
@@ -3130,7 +3130,7 @@ el_group_add(){
             local message_wrong_password
             message_wrong_password="$( eval_gettext "Wrong password" )"
 
-            timeout 40 $guitool --error # --text="$( TEXTDOMAIN="elive-tools" eval_gettext "$message_wrong_password" )"
+            guitool error "$message_wrong_password"
         fi
 
 
@@ -3166,7 +3166,7 @@ el_group_add(){
                 local message_wrong_password
                 message_wrong_password="$( printf "$( eval_gettext "Wrong password" )" "" )"
 
-                timeout 40 $guitool --error # --text="$( TEXTDOMAIN="elive-tools" eval_gettext "$message_wrong_password" )"
+                guitool error "$message_wrong_password"
             fi
         fi
 
@@ -3240,11 +3240,7 @@ el_confirm(){
         #el_error "Asking for confirmation without being in interactive mode, failing with a 'no' answer..."
         #return 1
         if [[ "${DISPLAY}" = ":0.0" || "${DISPLAY}" = ":0" ]] ; then
-            if $guitool --question --text="$question" ; then
-                return 0
-            else
-                return 1
-            fi
+            guitool question "$question"
         else
             return 1
         fi
@@ -3496,7 +3492,7 @@ el_step_requires_fixme(){
         local _dummy
         _dummy="$( eval_gettext "Experimental or incomplete code detected. Report this to the Elive forums if necessary. Exiting now..." )"
         if [[ "${DISPLAY}" = ":0.0" || "${DISPLAY}" = ":0" ]] ; then
-            timeout 50 $guitool --warning --text="$( TEXTDOMAIN="elive-tools" eval_gettext "Experimental or incomplete code detected. Report this to the Elive forums if necessary. Exiting now..." )"
+            guitool warning "$( TEXTDOMAIN="elive-tools" eval_gettext "Experimental or incomplete code detected. Report this to the Elive forums if necessary. Exiting now..." )"
         fi
         el_error "shell is not interactive, cannot run ${FUNCNAME}"
         exit 1
@@ -3721,7 +3717,7 @@ el_report_to_elive(){
                 local message_ask_email
                 # note: don't use "'" char in the messages or the functions will fail when using it with ZSH
                 message_ask_email="$( printf "$( eval_gettext "Error found in %s. Insert your email if you wish to inform Elive about this, allowing us to fix bugs automatically. We will contact you only if it's an important issue or if we need further details." )" "$(basename $0)" )"
-                conf_send_debug_reports_email="$( timeout 240 $guitool --entry --text="$( TEXTDOMAIN="elive-tools" eval_gettext "$message_ask_email" )" )"
+                conf_send_debug_reports_email="$( guitool entry "$message_ask_email" )"
 
                 # set conf
                 if echo "$conf_send_debug_reports_email" | grep -qs "@.*\." ; then
@@ -4409,10 +4405,10 @@ el_request_donation(){
 
     # show it
     #$guitool --info --text="$( TEXTDOMAIN="elive-tools" eval_gettext "$_dummy" )" || true
-    if $guitool --question --text="$( TEXTDOMAIN="elive-tools" eval_gettext "$_dummy $_dummy2" )" ; then
+    if guitool question "$( TEXTDOMAIN="elive-tools" eval_gettext "$_dummy $_dummy2" )" ; then
         /etc/alternatives/x-www-browser "https://www.elivecd.org/donate" &
     else
-        if $guitool --question --text="$( TEXTDOMAIN="elive-tools" eval_gettext "$_dummy $_dummy3" )" ; then
+        if guitool question "$( TEXTDOMAIN="elive-tools" eval_gettext "$_dummy $_dummy3" )" ; then
             /etc/alternatives/x-www-browser "https://www.elivecd.org/donate" &
         fi
     fi

@@ -154,7 +154,7 @@ module_ecomorph_unload(){
                     el_error "ecomorph module was unloaded but stills here"
                 fi
 
-                timeout 40 $guitool --info --text="$( eval_gettext "The module Ecomorph has been deactivated because it doesn't work well with multiple screens. If you want to help getting this feature to work, we have the source code on Github at:" ) github.com/elive"
+                timeout 40 guitool info "$( eval_gettext "The module Ecomorph has been deactivated because it doesn't work well with multiple screens. If you want to help getting this feature to work, we have the source code on Github at:" ) github.com/elive"
             fi
 
         else
@@ -190,7 +190,7 @@ configure_multiscreens(){
         el_dependencies_install "arandr"
 
         if ! el_dependencies_check "arandr" 1>/dev/null 2>&1 ; then
-            $guitool --error --text="Arandr tool is required, install it first"
+            guitool error "Arandr tool is required, install it first"
             exit 1
         fi
     fi
@@ -212,13 +212,13 @@ configure_multiscreens(){
 
     if ((is_mode_previous_desktop)) ; then
         # big explaination too
-        timeout 120 $guitool --info --text="$( eval_gettext "IMPORTANT: You're just before the window manager starts, so you won't see window buttons or other features yet, which can be confusing, FOLLOW these instructions CAREFULLY: Set up your screens the way you want, click apply to test it by moving your mouse around, then save your configuration (this is important), and finally exit the application through the menu or by pressing CTRL+Q." )"
+        timeout 120 guitool info "$( eval_gettext "IMPORTANT: You're just before the window manager starts, so you won't see window buttons or other features yet, which can be confusing, FOLLOW these instructions CAREFULLY: Set up your screens the way you want, click apply to test it by moving your mouse around, then save your configuration (this is important), and finally exit the application through the menu or by pressing CTRL+Q." )"
     fi
 
     # e16
     if [[ -n "$EROOT" ]] ; then
         if ! el_flag check multiscreens-e16-welcome ; then
-            $guitool --info --text="$( eval_gettext "The E16 desktop might struggle with multiple screens unlike newer Enlightenment versions do, causing gadgets or windows to shift to unexpected places." )"
+            guitool info "$( eval_gettext "The E16 desktop might struggle with multiple screens unlike newer Enlightenment versions do, causing gadgets or windows to shift to unexpected places." )"
             el_flag add multiscreens-e16-welcome
         fi
     fi
@@ -243,7 +243,7 @@ configure_multiscreens(){
 
     # check and fix
     if [[ -z "$conf" ]] ; then
-        if timeout 180 $guitool --question --text="$( eval_gettext "You don't have any saved settings, so Elive can't load your screen configurations, do you want to try again? You need to choose the 'Save As' option." )" ; then
+        if timeout 180 guitool question "$( eval_gettext "You don't have any saved settings, so Elive can't load your screen configurations, do you want to try again? You need to choose the 'Save As' option." )" ; then
 
             # configure
             arandr
@@ -341,24 +341,24 @@ configure_multiscreens(){
             fi
         else
             if ! ((is_mode_previous_desktop)) ; then
-                $guitool --warning --text="$( eval_gettext "Failed to load your screen configuration. Try reconfiguring your screens or using different options." )\n\nError message: $( . "$file" 2>&1 )\n\nFrom configuration: $file"
+                guitool warning "$( eval_gettext "Failed to load your screen configuration. Try reconfiguring your screens or using different options." )\n\nError message: $( . "$file" 2>&1 )\n\nFrom configuration: $file"
             fi
         fi
         )
 
         if [[ -n "$E_START" ]] ; then
-            timeout 40 $guitool --info --text="$( eval_gettext "Note: There is a unique feature in Elive that doesn't let you move a window out of the limits of your screen, when working with multiple screens it may be better to disable this feature. You can find this option in Settings -> Windows -> Window display -> Screen Limits" )"
+            timeout 40 guitool info "$( eval_gettext "Note: There is a unique feature in Elive that doesn't let you move a window out of the limits of your screen, when working with multiple screens it may be better to disable this feature. You can find this option in Settings -> Windows -> Window display -> Screen Limits" )"
         fi
 
         sleep 1
 
-        if timeout 25 $guitool --question --text="$( eval_gettext "Do you want to save this configuration for use when starting your graphical system?" )" ; then
+        if timeout 25 guitool question "$( eval_gettext "Do you want to save this configuration for use when starting your graphical system?" )" ; then
 
             conf_multiscreens_last_autoload_wanted="yes"
             el_debug "user wanted to save permanently this configuration"
 
             if ((is_mode_configure)) ; then
-                timeout 90 $guitool --info --text="$( eval_gettext "Note: if the desktop doesn't behave as expected, try to restart to a new desktop configuration" )"
+                timeout 90 guitool info "$( eval_gettext "Note: if the desktop doesn't behave as expected, try to restart to a new desktop configuration" )"
             fi
         else
             conf_multiscreens_last_autoload_wanted="no"
@@ -392,7 +392,7 @@ load_multiscreens_configuration(){
         el_dependencies_install "x11-server-utils"
 
         if ! el_dependencies_check "xrandr" 1>/dev/null 2>&1 ; then
-            $guitool --error --text="xrandr tool is required, install it first"
+            guitool error "xrandr tool is required, install it first"
             exit 1
         fi
     fi
@@ -433,7 +433,7 @@ load_multiscreens_configuration(){
                         fi
                     else
                         if ! ((is_mode_previous_desktop)) ; then
-                            $guitool --warning --text="$( eval_gettext "Failed to load your screen configuration. Try reconfiguring your screens or using different options." )\n\nError message: $( . "$file" 2>&1 )\n\nFrom configuration: $file"
+                            guitool warning "$( eval_gettext "Failed to load your screen configuration. Try reconfiguring your screens or using different options." )\n\nError message: $( . "$file" 2>&1 )\n\nFrom configuration: $file"
                         fi
                     fi
                     )
@@ -445,7 +445,7 @@ load_multiscreens_configuration(){
                 # we have different screens connected, hum?
                 #if [[ "$screens_connected_number" -gt 1 ]] ; then
                     ## TODO: implement:
-                    #$guitool --warning --text="You have different screens connected than in your last configuration, this feature is not yet implemented in Elive, you can collaborate improving this tool from ${0}, donate, making the project more known to have more resources, etc..."
+                    #guitool warning "You have different screens connected than in your last configuration, this feature is not yet implemented in Elive, you can collaborate improving this tool from ${0}, donate, making the project more known to have more resources, etc..."
                 #fi
 
                 # cleanups, because we don't know what to do with different screens - so it will ask again about configuring screens (generate new conf)
@@ -475,7 +475,7 @@ load_multiscreens_configuration(){
             if ((is_mode_delayed)) ; then
                 sleep 5
             fi
-            if timeout 120 $guitool --question --text="$( eval_gettext "You have a new screen configuration. Would you like to load it?" )" ; then
+            if timeout 120 guitool question "$( eval_gettext "You have a new screen configuration. Would you like to load it?" )" ; then
 
                 # check and set primary screen {{{
                 if ! grep -qs " --primary" "$file" ; then
@@ -526,12 +526,12 @@ load_multiscreens_configuration(){
                     # update: seems like if we restart enlightenment, the multiscreens setup is broken (no idea why this happens), setting the screens to be like mirror mode (jfbourdeau machine)
                     true
                 else
-                    $guitool --warning --text="$( eval_gettext "Failed to load your screen configuration. Try reconfiguring your screens or using different options." )\n\nError message: $( . "$file" 2>&1 )\n\nFrom configuration: $file"
+                    guitool warning "$( eval_gettext "Failed to load your screen configuration. Try reconfiguring your screens or using different options." )\n\nError message: $( . "$file" 2>&1 )\n\nFrom configuration: $file"
                 fi
                 )
 
                 # ask for confirmation
-                if timeout 180 $guitool --question --text="$( eval_gettext "Move your mouse across the screens to verify their positions. Would you like this setup to load every time you start Elive?" )" ; then
+                if timeout 180 guitool question "$( eval_gettext "Move your mouse across the screens to verify their positions. Would you like this setup to load every time you start Elive?" )" ; then
                     el_debug "user wants to re-use the conf"
                     conf_multiscreens_last_autoload_wanted="yes"
                 else
@@ -566,7 +566,7 @@ load_multiscreens_configuration(){
                     sleep 15
                 fi
 
-                if timeout 30 $guitool --question --text="$( eval_gettext "You have multiple screens connected, do you want to automatically configure them?" )" ; then
+                if timeout 30 guitool question "$( eval_gettext "You have multiple screens connected, do you want to automatically configure them?" )" ; then
 
                     # configure
                     configure_multiscreens
@@ -605,7 +605,7 @@ load_multiscreens_configuration(){
                     #( . "$file" )
 
                     ## done
-                    #timeout 60 $guitool --info --text="$( eval_gettext "Perfect, Elive will use this configuration from now when your desktop starts, if you want to stop loading it just delete the configurations from their directory:" )"
+                    #timeout 60 guitool info "$( eval_gettext "Perfect, Elive will use this configuration from now when your desktop starts, if you want to stop loading it just delete the configurations from their directory:" )"
 
                     #conf_multiscreens_last="$conf"
                     #el_config_save "conf_multiscreens_last"
@@ -722,12 +722,12 @@ main(){
 
             # inform
             if xrandr --query | grep -Fqs " disconnected" ; then
-                $guitool --error --text="$( eval_gettext "Your screen appears to be disconnected, turn it ON first and try again." )"
+                guitool error "$( eval_gettext "Your screen appears to be disconnected, turn it ON first and try again." )"
             else
                 # report
                 el_error "no screens connected? \n$( xrandr --query 2>&1 )"
 
-                $guitool --error --text="$( eval_gettext "You don't have any screens connected." )"
+                guitool error "$( eval_gettext "You don't have any screens connected." )"
             fi
             ;;
         1)

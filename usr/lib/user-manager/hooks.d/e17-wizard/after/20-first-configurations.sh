@@ -32,7 +32,7 @@ main(){
         # special cases, having a .asoundr doesn't works in other non-elive systems
         if [[ -e "$DHOME/.shared-home" ]] ; then
             el_explain 0 "home is shared"
-            $guitool --warning --text="$( eval_gettext "Your user-home directory is shared with another system, so we will not configure your audio card in order to keep it working on the other system. If it doesn't work on Elive, run the audio-configurator application which will create a file in your home directory called '.asoundrc' (which starts with a dot) to get your audio working. Then if your audio doesn't work in the other operating system then you need to delete the file." ) - Or delete the file $HOME/.shared-home"
+            guitool warning "$( eval_gettext "Your user-home directory is shared with another system, so we will not configure your audio card in order to keep it working on the other system. If it doesn't work on Elive, run the audio-configurator application which will create a file in your home directory called '.asoundrc' (which starts with a dot) to get your audio working. Then if your audio doesn't work in the other operating system then you need to delete the file." ) - Or delete the file $HOME/.shared-home"
 
         else
 
@@ -72,7 +72,7 @@ main(){
 
     # tell the user that many popups are coming...
     if ! ((is_live)) ; then
-        $guitool --info --text="$( eval_gettext "Before you start using your new desktop, we need to configure a few things to improve your user experience..." )"
+        guitool info "$( eval_gettext "Before you start using your new desktop, we need to configure a few things to improve your user experience..." )"
     fi
 
     # if we are debugging give it a little pause to see what is going on

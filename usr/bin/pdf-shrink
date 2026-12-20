@@ -102,7 +102,7 @@ main(){
     # }}}
 
     if [[ -z "$@" ]] ; then
-        $guitool --error --text="$( eval_gettext "No files provided to convert" )"
+        guitool error "$( eval_gettext "No files provided to convert" )"
         exit 1
     fi
 
@@ -132,13 +132,13 @@ main(){
             #quality="high"
             #;;
         #*)
-            ##$guitool --error --text="Wrong option selected"
+            ##guitool error "Wrong option selected"
             #exit
             #;;
     #esac
 
     if [[ "$quality" = "cancel" ]] || [[ -z "$quality" ]] ; then
-        $guitool --error --text="$( eval_gettext "No quality selected, we recommend the default values." )"
+        guitool error "$( eval_gettext "No quality selected, we recommend the default values." )"
         exit 1
     fi
 
@@ -230,7 +230,7 @@ main(){
         sleep 2
     fi
 
-    $guitool --info --text="$( eval_gettext "Files converted; please verify they work correctly." )" || true
+    guitool info "$( eval_gettext "Files converted; please verify they work correctly." )" || true
 
 
 }

@@ -60,7 +60,7 @@ el_debug "init system flags: is_systemd=${is_systemd:-0} is_openrc=${is_openrc:-
 ###########################################################################
 exit_error(){
     if [[ -s "$temp_error" ]] ; then
-        $guitool --error --text="Error, $( cat "${temp_error}" )"
+        guitool error "Error, $( cat "${temp_error}" )"
     else
         $guitool --error
     fi
@@ -83,12 +83,12 @@ trap "error_signal_debug" ERR
 ###########################################################################
 pass_verify(){
     if [[ "$userpass" != "$repeatpass" ]] ; then
-        $guitool --error --text="$( eval_gettext "The passwords are not the same, try again" )"
+        guitool error "$( eval_gettext "The passwords are not the same, try again" )"
         pass_step
     fi
 
     if [[ -z "$userpass" ]] ; then
-        $guitool --error --text="$( eval_gettext "Enter a password to continue. This password will secure your system." )"
+        guitool error "$( eval_gettext "Enter a password to continue. This password will secure your system." )"
         userpass="$( $guitool --entry --hide-text --text="$( eval_gettext "Insert a password for your computer." )" )"
     fi
 
@@ -96,27 +96,27 @@ pass_verify(){
     for i in $(seq 6)
     do
         if printf "%s" "$userpass" | grep -qs '\\' ; then
-            $guitool --error --text="$( eval_gettext "You cannot use the slash character, use a different password" )"" (\\)."
+            guitool error "$( eval_gettext "You cannot use the slash character, use a different password" )"" (\\)."
             userpass="$( $guitool --entry --hide-text --text="$( eval_gettext "Insert a password for your computer." )" )"
         fi
 
         if printf "%s" "$userpass" | grep -qs -- "-" ; then
-            $guitool --error --text="$( eval_gettext "You cannot use this character, use a different password:" )"" (-)."
+            guitool error "$( eval_gettext "You cannot use this character, use a different password:" )"" (-)."
             userpass="$( $guitool --entry --hide-text --text="$( eval_gettext "Insert a password for your computer." )" )"
         fi
 
         if printf "%s" "$userpass" | grep -qs "'" ; then
-            $guitool --error --text="$( eval_gettext "You cannot use quotes. Choose a different password." )"" (')."
+            guitool error "$( eval_gettext "You cannot use quotes. Choose a different password." )"" (')."
             userpass="$( $guitool --entry --hide-text --text="$( eval_gettext "Insert a password for your computer." )" )"
         fi
 
         if printf "%s" "$userpass" | grep -qs '`' ; then
-            $guitool --error --text="$( eval_gettext "You cannot use quotes. Choose a different password." )"" (\`)."
+            guitool error "$( eval_gettext "You cannot use quotes. Choose a different password." )"" (\`)."
             userpass="$( $guitool --entry --hide-text --text="$( eval_gettext "Insert a password for your computer." )" )"
         fi
 
         if printf "%s" "$userpass" | grep -qs '"' ; then
-            $guitool --error --text="$( eval_gettext "You cannot use the double-quote character, use a different password" )"" (\")."
+            guitool error "$( eval_gettext "You cannot use the double-quote character, use a different password" )"" (\")."
             userpass="$( $guitool --entry --hide-text --text="$( eval_gettext "Insert a password for your computer." )" )"
         fi
     done
@@ -349,7 +349,7 @@ sudoers_user(){
 user_add(){
     local result want_autologin want_sudo want_sudo_apt user_shell
 
-    #username="$( $guitool --entry --text="$( eval_gettext "Enter the name of the new user" )" || echo cancel )"
+    #username="$( guitool entry "$( eval_gettext "Enter the name of the new user" )" || echo cancel )"
     #[[ "$username" = "cancel" ]] && exit 1
 
     if [[ -z "$username_real" ]] ; then
@@ -389,7 +389,7 @@ user_add(){
 
     if [[ "$result" = "cancel" ]] || [[ -z "$result" ]] ; then
         if ((is_force_request)) ; then
-            $guitool --warning --text="$( eval_gettext "Create a new user to continue." )"
+            guitool warning "$( eval_gettext "Create a new user to continue." )"
             # recursive
             $FUNCNAME "$@"
             return 0
@@ -411,7 +411,7 @@ user_add(){
 
     # verifications {{{
     if [[ -z "$username" ]] || [[ -z "$username_real" ]] || [[ -z "$userpass" ]] ; then
-        $guitool --error --text="$( eval_gettext "Please enter all the needed information" )"
+        guitool error "$( eval_gettext "Please enter all the needed information" )"
         # recursive
         $FUNCNAME "$@"
         return 0
@@ -446,7 +446,7 @@ user_add(){
         if [[ -n "$answer" ]] && [[ "$username" != "$answer" ]] ; then
             local message_loginname
             message_loginname="$( printf "$( eval_gettext "Important: Your login name is %s" )" "$username" )"
-            $guitool --info --text="$message_loginname"
+            guitool info "$message_loginname"
         fi
     fi
 
@@ -454,13 +454,13 @@ user_add(){
     username_real="${username_real#-}"
 
     if ! [[ -n "$username" ]] ; then
-        $guitool --error --text="$( eval_gettext "Invalid username" )"
+        guitool error "$( eval_gettext "Invalid username" )"
         exit 1
     fi
 
 
     if [[ -z "$userpass" ]] ; then
-        $guitool --error --text="$( eval_gettext "Passwords should match; use the same one for both entries." )"
+        guitool error "$( eval_gettext "Passwords should match; use the same one for both entries." )"
         # recursive
         $FUNCNAME "$@"
         return 0
@@ -469,7 +469,7 @@ user_add(){
 
 
     #if [[ "$username" = "eliveuser" ]] ; then
-        #$guitool --error --text="$( eval_gettext "Username -eliveuser- is not accepted, use a different name" )"
+        #guitool error "$( eval_gettext "Username -eliveuser- is not accepted, use a different name" )"
         #exit 1
     #fi
 
@@ -507,7 +507,7 @@ user_add(){
     el_debug "creating user '$username' with shell '$user_shell'"
     if ! useradd -c "$username_real" -m -s "$user_shell" "$username" 2>"$temp_error"  ; then
         $USERDEL -r "$username" 2>/dev/null 1>&2 || true
-        $guitool --error --text="$( eval_gettext "Unable to create your user. Try using English characters only" ). $(cat "$temp_error" | sed -e 's|useradd: ||g' )"
+        guitool error "$( eval_gettext "Unable to create your user. Try using English characters only" ). $(cat "$temp_error" | sed -e 's|useradd: ||g' )"
         el_warning "Unable to create user: $(cat "$temp_error" )"
         return 1
     fi
@@ -572,7 +572,7 @@ user_add(){
 
     # fingerprint support
     if grep -qsi "fingerprint" /proc/bus/input/devices || lsusb | grep -qsi "Upek" ; then
-        $guitool --info --text="$( eval_gettext "Your computer has a fingerprint reader, check the Elive Howtos to know how to enable login via fingerprint." )" || true
+        guitool info "$( eval_gettext "Your computer has a fingerprint reader, check the Elive Howtos to know how to enable login via fingerprint." )" || true
     fi
     # deprecated, we use e17-wizard startup now
     #su -c "/usr/share/user-manager/hooks/newuser-static.sh" "$username"
@@ -619,7 +619,7 @@ user_add(){
     fi
 
     if ! ((is_quiet)) ; then
-        $guitool --info --text="$translated_message" || true
+        guitool info "$translated_message" || true
     fi
 }
 
@@ -651,7 +651,7 @@ user_del(){
     local translated_message
     translated_message="$( printf "$( eval_gettext "Are you sure to want to delete the user %s?" )" "$username" )"
 
-    $guitool --question --text="$translated_message" || exit 1
+    guitool question "$translated_message" || exit 1
 
     groups_del
 
@@ -676,7 +676,7 @@ user_del(){
         el_warning "posible remaining processes:\n$processes"
     fi
 
-    if $guitool --question --text="$translated_message" ; then
+    if guitool question "$translated_message" ; then
         $USERDEL -r "$username" 2>"${temp_error}" || exit 1
     else
         $USERDEL "$username" 2>"${temp_error}" || exit 1
@@ -692,7 +692,7 @@ user_del(){
     local translated_message
     translated_message="$( printf "$( eval_gettext "User %s has been successfully removed." )" "$username" )"
 
-    $guitool --info --text="$translated_message" || true
+    guitool info "$translated_message" || true
 
 }
 
@@ -730,7 +730,7 @@ pass_change(){
     #echo "$username:$userpass" | chpasswd $chpassopt
     bash -c 'printf "%s:%s\\n" "$1" "$2" | chpasswd -m' -- "$username" "$userpass"
 
-    $guitool --info --text="$( eval_gettext "New password changed" )" || true
+    guitool info "$( eval_gettext "New password changed" )" || true
 
     exit
 }
@@ -762,7 +762,7 @@ autologin_conf(){
     # note: instead of check for a translated "disable", just check if the user exists (which stills valid)
     if [[ -z "$username" ]] || [[ "$username" = "cancel" ]] || ! cat /etc/passwd | awk -v FS=":" '{print $1}' | grep -qs "^${username}$" ; then
         sed -i -e 's|^\(autologin-user=.*\)|#\1|g' "/etc/lightdm/lightdm.conf" || true
-        $guitool --info --text="$( eval_gettext "Auto-login disabled" )" || true
+        guitool info "$( eval_gettext "Auto-login disabled" )" || true
     else
         # enable autologin for user
         sed -i -e "s|^\(#\)*autologin-user=.*$|autologin-user=$username|g" "/etc/lightdm/lightdm.conf"
@@ -770,7 +770,7 @@ autologin_conf(){
         local message_autologin_set
         message_autologin_set="$( printf "$( eval_gettext "Auto-login set for %s" )" "$username" )"
 
-        $guitool --info --text="$message_autologin_set" || true
+        guitool info "$message_autologin_set" || true
     fi
 
     exit 0
@@ -781,7 +781,7 @@ main(){
     local selection arg
 
     if [[ "$UID" != 0 ]] ; then
-        $guitool --error --text="$( eval_gettext "This tool needs to be run with administrator privileges." )"
+        guitool error "$( eval_gettext "This tool needs to be run with administrator privileges." )"
         exit
     fi
 

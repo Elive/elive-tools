@@ -176,7 +176,7 @@ main(){
     rm -f "${XDG_CONFIG_HOME}"/user-dirs.*
 
     #if [[ -s "${XDG_CONFIG_HOME}/user-dirs.dirs" ]] ; then
-        #if $guitool --question --text="$( eval_gettext "Do you want to rename your default home directories like Music or Videos to the names used in your language?" )" ; then
+        #if guitool question "$( eval_gettext "Do you want to rename your default home directories like Music or Videos to the names used in your language?" )" ; then
             #rm -f "${XDG_CONFIG_HOME}"/user-dirs.*
         #else
             ## mark like we have upgraded

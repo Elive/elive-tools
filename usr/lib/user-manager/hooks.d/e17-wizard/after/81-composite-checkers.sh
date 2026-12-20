@@ -71,7 +71,7 @@ main(){
 
         # ask for specific resolution in virtual machines
         if [[ "$MACHINE_VIRTUAL" = "yes" ]] &&  ! grep -Fqs "boot=live" /proc/cmdline &&  ! el_check_dir_has_files "$HOME/.screenlayout/" ; then
-            if $guitool --question --text="$( eval_gettext "Elive can remember a specific desired resolution for your virtual machine screen. Do you want to set for it a specific resolution?" )"  ; then
+            if guitool question "$( eval_gettext "Elive can remember a specific desired resolution for your virtual machine screen. Do you want to set for it a specific resolution?" )"  ; then
                 elive-multiscreens -c
             fi
         fi
@@ -196,7 +196,7 @@ main(){
         local message_broken_bios
         message_broken_bios="$( printf "$( eval_gettext "A warning message has been found that your BIOS may be broken. If you experience any hardware issues we strongly recommend updating your BIOS." )" "" )"
 
-        $guitool --warning --text="${message_broken_bios} ${message_efiboot}" 1>/dev/null 2>&1 || true
+        guitool warning "${message_broken_bios} ${message_efiboot}" 1>/dev/null 2>&1 || true
     fi
 
     # }}}

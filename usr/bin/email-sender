@@ -196,7 +196,7 @@ do_email_send(){
                     local message_reconfigure
                     message_reconfigure="$( printf "$( eval_gettext "We have a problem sending email. Reconfigure it?" )" "" )"
 
-                    if ! $guitool --question --text="$message_reconfigure" ; then
+                    if ! guitool question "$message_reconfigure" ; then
                         # we don't want to reconfigure, so just exit
                         el_error "unable to send email, run again the tool or reconfigure your account"
                         exit 0
@@ -244,7 +244,7 @@ do_email_send(){
                     local message_reconfigure
                     message_reconfigure="$( printf "$( eval_gettext "We have a problem sending email. Reconfigure it?" )" "" )"
 
-                    if ! $guitool --question --text="$message_reconfigure" ; then
+                    if ! guitool question "$message_reconfigure" ; then
                         # we don't want to reconfigure, so just exit
                         el_error "unable to send email, run again the tool or reconfigure your account"
                         exit 0
@@ -297,15 +297,15 @@ do_validate_sending(){
     # }}}
 
     if ! echo "This is a verification email send by your own computer, seems like it works so just delete or ignore me" | mutt -F "$conf_mutt" -s "testing elive email ($random)" "$email_account" ; then
-        $guitool --error --text="$( eval_gettext "Seems like there was a problem sending a test email. Please verify your settings." )"
+        guitool error "$( eval_gettext "Seems like there was a problem sending a test email. Please verify your settings." )"
     fi
     #sleep 2
 
 
     case "$email_account_type" in
         Dreamhost)
-            $guitool --info --text="$( eval_gettext "Open your email client and check that you have a test email in your inbox. Proceed once you have verified this." )"
-            if $guitool --question --text="$( eval_gettext "Does the sending of emails work correctly?" )" ; then
+            guitool info "$( eval_gettext "Open your email client and check that you have a test email in your inbox. Proceed once you have verified this." )"
+            if guitool question "$( eval_gettext "Does the sending of emails work correctly?" )" ; then
                 # save our conf because we know that it works now
                 rm -f "$conf" 2>/dev/null
                 echo "email_account=\"$email_account\"" >> "$conf"
@@ -314,10 +314,10 @@ do_validate_sending(){
 
                 chmod og-rwx "${conf}"
 
-                $guitool --info --text="$( eval_gettext "Ready! You can start using the tool now" )"
+                guitool info "$( eval_gettext "Ready! You can start using the tool now" )"
                 return 0
             else
-                $guitool --error --text="$( eval_gettext "Unable to configure your email. Try with a different provider?" )"
+                guitool error "$( eval_gettext "Unable to configure your email. Try with a different provider?" )"
                 return 1
             fi
             ;;
@@ -333,7 +333,7 @@ do_validate_sending(){
                     message_success_sending="$( printf "$( eval_gettext "Email configuration is working correctly: you will find a test email in your account. You can safely delete it." )" "" )"
 
                     if ! { [[ -s "$conf" ]] && grep -qs "email_password=" "$conf" ; } ; then
-                        $guitool --info --text="$message_success_sending" || true
+                        guitool info "$message_success_sending" || true
                     fi
 
                     # save our conf because we know that it works now
@@ -352,7 +352,7 @@ do_validate_sending(){
             done
             ;;
         *)
-            if $guitool --question --text="$( eval_gettext "Does sending emails work correctly?" )" ; then
+            if guitool question "$( eval_gettext "Does sending emails work correctly?" )" ; then
                 # save our conf because we know that it works now
                 rm -f "$conf" 2>/dev/null
                 echo "email_account=\"$email_account\"" >> "$conf"
@@ -361,7 +361,7 @@ do_validate_sending(){
 
                 chmod og-rwx "${conf}"
 
-                $guitool --info --text="$( eval_gettext "Ready! You can start using the tool now" )"
+                guitool info "$( eval_gettext "Ready! You can start using the tool now" )"
                 return 0
             fi
             ;;
@@ -373,7 +373,7 @@ do_validate_sending(){
         local message_reconfigure
         message_reconfigure="$( printf "$( eval_gettext "We have a problem sending email. Reconfigure it?" )" "" )"
 
-        if ! $guitool --question --text="$message_reconfigure" ; then
+        if ! guitool question "$message_reconfigure" ; then
             # we don't want to reconfigure, so just exit
             return 0
         fi
@@ -382,14 +382,14 @@ do_validate_sending(){
         # it was not configured correctly before, so proceed normally with configuration
         local message_cannot_send_email
         message_cannot_send_email="$( printf "$( eval_gettext "Seems like we cannot send or read emails from this account. Are your username and password correctly set? You also need to have the POP and IMAP options activated in your email settings." )" "" )"
-        $guitool --warning --text="$message_cannot_send_email"
+        guitool warning "$message_cannot_send_email"
 
     fi
 
     # configure pop / imap?
     local message_popimap
     message_popimap="$( printf "$( eval_gettext "Do you want to configure the POP and IMAP options in your Gmail account now? You need to enable them." )" )"
-    if $guitool --question --text="$message_popimap" ; then
+    if guitool question "$message_popimap" ; then
         /etc/alternatives/x-www-browser "https://mail.google.com/mail/u/0/#settings/fwdandpop" &
         sleep 25
     fi
@@ -399,7 +399,7 @@ do_validate_sending(){
     sleep 3
     local message_lesssecure
     message_lesssecure="$( printf "$( eval_gettext "First, enable 2-step verification in your Google account." )" )"
-    $guitool --info --text="$message_lesssecure"
+    guitool info "$message_lesssecure"
 
     # configure less-secure apps (more)
     /etc/alternatives/x-www-browser "https://myaccount.google.com/u/0/apppasswords" &
@@ -407,7 +407,7 @@ do_validate_sending(){
     local message_app_password
     message_app_password="$( printf "$( eval_gettext "Now you need to create a special password in Gmail to use with this tool. Where it says to select an App, pick the 'Email' option. And then where it says to select a device, pick the 'Other' option. Save the given password, which is the one to use with this tool." )" )"
 
-    $guitool --info --text="$message_app_password"
+    guitool info "$message_app_password"
 
 
     local message_try_again
@@ -420,15 +420,15 @@ do_validate_sending(){
 
 
     # change user and pass?
-    if $guitool --question --text="$message_try_again" ; then
+    if guitool question "$message_try_again" ; then
         unset email_account email_password
     else
         # just ask if we want to continue
-        if $guitool --question --text="$message_try_or_exit" ; then
+        if guitool question "$message_try_or_exit" ; then
             return 0
         else
 
-            $guitool --error --text="$message_error_configuring_email"
+            guitool error "$message_error_configuring_email"
             exit 1
         fi
     fi
@@ -468,7 +468,7 @@ do_configure(){
         message_intro="$( printf "$( eval_gettext "To send emails, you need to configure it first. Do you want to do it now?" )" "" )"
 
         if ! ((is_message_showed_welcome)) ; then
-            if $guitool --question --text="$message_intro" ; then
+            if guitool question "$message_intro" ; then
                 is_message_showed_welcome=1
             else
                 el_error "You didn't want to set up your email sending? ok..."
@@ -488,11 +488,11 @@ do_configure(){
                 ;;
             other)
                 # TODO: implement a questions asking about the stmp / imap / ports addresses, all of them needed, it should simply work
-                $guitool --info --text="$( eval_gettext "This tool only supports (for now) the listed services available; if you want to use a different one, you can improve the tool on our Git to include the needed configuration for your service. Exiting..." )"
+                guitool info "$( eval_gettext "This tool only supports (for now) the listed services available; if you want to use a different one, you can improve the tool on our Git to include the needed configuration for your service. Exiting..." )"
                 exit
                 ;;
             Gmail)
-                $guitool --warning --text="$( eval_gettext "There have been some difficulties trying to use Gmail recently. We hope you can manage to make it working with detailed instructions. You are welcome to improve this tool to support other services too, by simply including the needed configurations" )"
+                guitool warning "$( eval_gettext "There have been some difficulties trying to use Gmail recently. We hope you can manage to make it working with detailed instructions. You are welcome to improve this tool to support other services too, by simply including the needed configurations" )"
                 ;;
             *)
                 true
@@ -504,7 +504,7 @@ do_configure(){
         message_login="$( printf "$( eval_gettext "Insert the email to use, for example: %s" )" "john.smith@gmail.com" )"
 
         # request username
-        email_account="$( $guitool --entry --text="$message_login" || echo cancel )"
+        email_account="$( guitool entry "$message_login" || echo cancel )"
 
 
         local message_invalid
@@ -514,9 +514,9 @@ do_configure(){
         # verify username inserted
         #if [[ "${email_account}" = "cancel" ]] || ! echo "$email_account" | grep -qs "@gmail." || ! echo "$email_account" | grep -qs "@gmail." ; then
         if [[ "${email_account}" = "cancel" ]] ; then
-            $guitool --error --text="$message_invalid"
+            guitool error "$message_invalid"
 
-            email_account="$( $guitool --entry --text="$message_invalid" || echo cancel )"
+            email_account="$( guitool entry "$message_invalid" || echo cancel )"
 
             #if [[ "${email_account}" = "cancel" ]] || ! echo "$email_account" | grep -qs "@gmail." || ! echo "$email_account" | grep -qs "@gmail." ; then
             if [[ "${email_account}" = "cancel" ]] ; then
@@ -531,10 +531,10 @@ do_configure(){
         local message_password
         message_password="$( printf "$( eval_gettext "Insert the email password" )" "" )"
 
-        email_password="$( $guitool --entry --text="$message_password" || echo cancel )"
+        email_password="$( guitool entry "$message_password" || echo cancel )"
 
         if [[ "${email_password}" = "cancel" ]] ; then
-            email_password="$( $guitool --entry --text="$message_password" || echo cancel )"
+            email_password="$( guitool entry "$message_password" || echo cancel )"
 
             if [[ "${email_password}" = "cancel" ]] ; then
                 exit 1
@@ -557,7 +557,7 @@ do_configure(){
             imap_url="$( $guitool --entry --entry-text="mail.yourdomain.com" --text="$message_ask_imap_url" || echo "" )"
 
             if [[ -z "$smtp_url" ]] || [[ -z "$smtp_port" ]] || [[ -z "$imap_url" ]] ; then
-                $guitool --error --text="$( eval_gettext "Missing values. Aborting..." )"
+                guitool error "$( eval_gettext "Missing values. Aborting..." )"
                 exit 1
             fi
             ;;
@@ -650,7 +650,7 @@ EOF
             #;;
 
         *)
-            $guitool --error --text="Unknown email service provider, you should use a gmail account"
+            guitool error "Unknown email service provider, you should use a gmail account"
             ;;
     esac
 

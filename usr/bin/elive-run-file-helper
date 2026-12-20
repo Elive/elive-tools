@@ -25,7 +25,7 @@ run_dmg(){
     local message_dmg
     message_dmg="$( printf "$( eval_gettext "DMG files belong to MacOS systems. You cannot create or modify them in Linux, but you can open them to view or extract their content. Do you want to open it now?" )" "" )"
 
-    if $guitool --question --text="$message_dmg" ; then
+    if guitool question "$message_dmg" ; then
         filename="$( basename "$file" )"
 
         if ! el_dependencies_check "7z" ; then
@@ -51,7 +51,7 @@ run_e16(){
     case "$mode" in
         theme)
             if [[ -z "$EROOT" ]] ; then
-                $guitool --error --text="$( eval_gettext "This is an Enlightenment 16 theme, login into this window manager in order to be able to use this file." )"
+                guitool error "$( eval_gettext "This is an Enlightenment 16 theme, login into this window manager in order to be able to use this file." )"
                 return
             fi
             mkdir -p "$HOME/.e16/themes"
@@ -71,7 +71,7 @@ run_edc_compile(){
     if [[ -s "build.sh" ]] && grep -qsi "edje_cc" build.sh ; then
         if ! bash build.sh ; then
             logs="$( bash build.sh 2>&1 )"
-            $guitool --error --text="$logs" 2>/dev/null
+            guitool error "$logs" 2>/dev/null
             return 1
         fi
     else
@@ -83,7 +83,7 @@ run_edc_compile(){
             message_error="$( printf "$( eval_gettext "This EDC file doesn't compile by itself, search the build.sh file to compile it or use manually the correct edje_cc command" )" "" )"
 
             el_error "Unable to compile EDC '$file' , result:\n$logs"
-            $guitool --warning --text="${message_error}\n\n${logs}" 2>/dev/null
+            guitool warning "${message_error}\n\n${logs}" 2>/dev/null
 
             return 1
         fi
@@ -115,7 +115,7 @@ run_edje(){
 
     # uncompatible edje file
     if ((is_e_invalid)) ; then
-        $guitool --error --text="$( eval_gettext "This EDJE file doesn't look to be compatible or we don't know its usage, so we didn't found any group on it. Make sure that is compatible and correctly programmed." )"
+        guitool error "$( eval_gettext "This EDJE file doesn't look to be compatible or we don't know its usage, so we didn't found any group on it. Make sure that is compatible and correctly programmed." )"
         return 0
     fi
 
@@ -127,7 +127,7 @@ run_edje(){
         $precmd edje_player "$file"
 
         if el_user_desktop_running enlightenment ; then
-            if $guitool --question --text="$( eval_gettext "Do you want to install this wallpaper?" )" ; then
+            if guitool question "$( eval_gettext "Do you want to install this wallpaper?" )" ; then
                 $precmd enlightenment_remote -desktop-bg-add-set "$file"
             fi
         fi
@@ -138,14 +138,14 @@ run_edje(){
     # full E theme
     if ((is_e_theme)) ; then
         if el_user_desktop_running enlightenment ; then
-            if $guitool --question --text="$( eval_gettext "Do you want to install this theme?" )" ; then
+            if guitool question "$( eval_gettext "Do you want to install this theme?" )" ; then
                 $precmd cp -f "$file" "$E_HOME_DIR/themes/"
                 # update: seems like it doesn't works?
                 enlightenment_remote -theme-set "$E_HOME_DIR/themes/$( basename "$file" )"
-                # $guitool --info --text="$( eval_gettext "You can now activate the new theme from the preferences menu. Note that themes may not always be fully compatible; we suggest using the Elive theme for compatibility, stability, and also have the most features." )"
+                # guitool info "$( eval_gettext "You can now activate the new theme from the preferences menu. Note that themes may not always be fully compatible; we suggest using the Elive theme for compatibility, stability, and also have the most features." )"
             fi
         else
-            $guitool --error --text="$( eval_gettext "This theme requires to have running a newer version of Enlightenment, please login into this window manager in order to be able to use this file." )"
+            guitool error "$( eval_gettext "This theme requires to have running a newer version of Enlightenment, please login into this window manager in order to be able to use this file." )"
         fi
 
         return 0
@@ -182,7 +182,7 @@ run_edje(){
     fi
 
     # still here? implement it
-    $guitool --warning --text="$( eval_gettext "You are trying to run an EDJE file, but we don't know how to use it. Please tell us about this type of file in the Elive forums so we can implement it." )"
+    guitool warning "$( eval_gettext "You are trying to run an EDJE file, but we don't know how to use it. Please tell us about this type of file in the Elive forums so we can implement it." )"
 
     el_warning "Unknown EDJE purpose file: groups:\n$( edje_player -G "$file" )"
 
@@ -290,13 +290,13 @@ run_script(){
     fi
 
     # warn user
-    if ! $guitool --question --text="$( eval_gettext "You are about to execute a file. Since it can run arbitrary code on your machine, it is crucial to know it comes from a well-known author or trusted source. Continue?" )" ; then
+    if ! guitool question "$( eval_gettext "You are about to execute a file. Since it can run arbitrary code on your machine, it is crucial to know it comes from a well-known author or trusted source. Continue?" )" ; then
         return 0
     fi
 
     #el_config_get "is_user_warned_root"
     #if ! ((is_user_warned_root)) ; then
-        #$guitool --info --text="$( eval_gettext "Important: sometimes these scripts needs administrator privileges, if this is the case you need to right-click in the filemanager to enter in admin mode, then run the file from this new session." )"
+        #guitool info "$( eval_gettext "Important: sometimes these scripts needs administrator privileges, if this is the case you need to right-click in the filemanager to enter in admin mode, then run the file from this new session." )"
         #is_user_warned_root=1
         #el_config_save "conf_is_user_warned_root"
     #fi
@@ -308,10 +308,10 @@ run_script(){
     fi
 
     if ! test -x "$file" ; then
-        #if $guitool --question --text="$( eval_gettext "Add executable permissions to the file?" )" ; then
+        #if guitool question "$( eval_gettext "Add executable permissions to the file?" )" ; then
             $precmd chmod +x "$file"
         #else
-            #$guitool --error --text="$( eval_gettext "If the file has doesn't have executable permissions we cannot run it. Exiting..." )"
+            #guitool error "$( eval_gettext "If the file has doesn't have executable permissions we cannot run it. Exiting..." )"
             #return 1
         #fi
     fi
@@ -320,7 +320,7 @@ run_script(){
 
     # nvidia installer?
     if echo "$file" | grep -qsi "NVIDIA.*\.run$" ; then
-        if $guitool --question --text="$( eval_gettext "Elive offers a better, cleaner Nvidia driver installer. Would you prefer to use this instead of the official Nvidia installer?" )" ; then
+        if guitool question "$( eval_gettext "Elive offers a better, cleaner Nvidia driver installer. Would you prefer to use this instead of the official Nvidia installer?" )" ; then
             if [[ -x "$( which urxvt )" ]] ; then
                 $precmd gksu urxvt -e bash -c '/usr/sbin/nvidia-privative-drivers-install'
             else
@@ -342,7 +342,7 @@ run_script(){
         message_appimage_important="$( printf "$( eval_gettext "Important: The next time you double-click the .AppImage file, it will automatically run from your user. If you wish to run it again with specific options, right-click and select: 'Open with -> Elive Run Helper'." )" "" )"
 
         # not needed, will popup later
-        #$guitool --info --text="$message_appimage_important"
+        #guitool info "$message_appimage_important"
 
         if ((is_root_wanted)) ; then
             gksu "$file" ${options_appimage}
@@ -493,7 +493,7 @@ EOF
 
         # do not run empty mimes
         if [[ -z "$mime" ]] ; then
-            $guitool --info --text="$( eval_gettext "This file doesn't have a Mimetype assigned, we cannot run or open something if we don't know how it should be run. This file is probably used for other purposes." )"
+            guitool info "$( eval_gettext "This file doesn't have a Mimetype assigned, we cannot run or open something if we don't know how it should be run. This file is probably used for other purposes." )"
             exit
         fi
 
@@ -537,10 +537,10 @@ EOF
                 run_e16 "theme" "$file"
                 ;;
             "application/x-iso9660-image")
-                $guitool --info --text="$( eval_gettext "This is an ISO image file; you can burn it to a DVD or a USB device. Elive includes its own tool to record USBs correctly. You can also mount it and view its contents by right-clicking the file." )"
+                guitool info "$( eval_gettext "This is an ISO image file; you can burn it to a DVD or a USB device. Elive includes its own tool to record USBs correctly. You can also mount it and view its contents by right-clicking the file." )"
                 ;;
             "regular file, no read permission")
-                $guitool --error --text="$( eval_gettext "You don't have read permission for this file. To read it, open your file manager in Admin mode by right-clicking its directory, then change the file's read permissions." )"
+                guitool error "$( eval_gettext "You don't have read permission for this file. To read it, open your file manager in Admin mode by right-clicking its directory, then change the file's read permissions." )"
                 ;;
             *)
                 # already supported by default list (they just works using thunar), tested with starting by application/

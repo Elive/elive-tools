@@ -280,7 +280,7 @@ main(){
         fi
 
         el_debug "no audio cards found"
-        $guitool --warning --text="$( eval_gettext "No audio cards were detected on your computer. We suggest trying a different kernel version to see if it includes drivers for your audio card." )"
+        guitool warning "$( eval_gettext "No audio cards were detected on your computer. We suggest trying a different kernel version to see if it includes drivers for your audio card." )"
         exit
     fi
 
@@ -299,7 +299,7 @@ main(){
                 if [[ -s "$HOME/.asoundrc" ]] ; then
                     exit
                 else
-                    $guitool --warning --text="$( eval_gettext "No audio card selected; nothing will be configured. Run this command to let Elive choose the best option:" ): $(basename $0) --auto"
+                    guitool warning "$( eval_gettext "No audio card selected; nothing will be configured. Run this command to let Elive choose the best option:" ): $(basename $0) --auto"
                     exit
                 fi
             fi
@@ -314,7 +314,7 @@ main(){
 
     # user's conf
     if [[ -e "$DHOME/.shared-home" ]] ; then
-        if $guitool --question --text="$( eval_gettext "Your user-home directory is shared with another system, if you try to configure your audio card it may not work in the other system. In that case, you will need to remove the '.asoundrc' file later. Do you want to continue?" )" ; then
+        if guitool question "$( eval_gettext "Your user-home directory is shared with another system, if you try to configure your audio card it may not work in the other system. In that case, you will need to remove the '.asoundrc' file later. Do you want to continue?" )" ; then
             alsa_card_config_write "$card_val"
         fi
     else
@@ -340,7 +340,7 @@ main(){
             fi
         else
             if ((has_multiple_cards)) || ((has_usb_audio)) ; then
-                if ! $guitool --question --text="$( eval_gettext "Do you want to use the same audio card for the microphone?" )" ; then
+                if ! guitool question "$( eval_gettext "Do you want to use the same audio card for the microphone?" )" ; then
                     if select_card_multiple ; then
                         mic="$selection"
                     fi
@@ -398,7 +398,7 @@ EOF
             rm -f "${HOME}/.config/setvolume"
             ( setvolume $QUIET defaults & )
 
-            $guitool --info --text="$( eval_gettext "Your audio card is ready, you can adjust the volume using keyboard shortcuts, and if those don't work, you can create your own, there's also a volume app in the Sound menu, or you can use the mouse wheel on the audio gadget on your desktop." )" || true
+            guitool info "$( eval_gettext "Your audio card is ready, you can adjust the volume using keyboard shortcuts, and if those don't work, you can create your own, there's also a volume app in the Sound menu, or you can use the mouse wheel on the audio gadget on your desktop." )" || true
         fi
 
     fi

@@ -273,7 +273,7 @@ main(){
     fi
     if ! [[ -n "$browser" ]] ; then
         el_error "no web browsers available found"
-        $guitool --error --text="No web browsers installed found, please install one first"
+        guitool error "No web browsers installed found, please install one first"
     fi
 
     # run the webs

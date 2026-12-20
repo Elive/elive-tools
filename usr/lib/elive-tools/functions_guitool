@@ -2507,14 +2507,16 @@ guitool(){
                     guitool_widgets "${1:-}"; return 0 ;;
     working_start)  guitool_working start "${msg_v}"; return $? ;;
     working_stop)   guitool_working stop; return 0 ;;
-    info)           kind_v="info";    right_v="$(TEXTDOMAIN="elive-tools" eval_gettext "OK")"; details_v="${1:-}" ;;
-    error)          kind_v="error";   right_v="$(TEXTDOMAIN="elive-tools" eval_gettext "OK")"; details_v="${1:-}" ;;
-    warning)        kind_v="warning"; right_v="$(TEXTDOMAIN="elive-tools" eval_gettext "OK")"; details_v="${1:-}" ;;
+    info|error|warning)
+      kind_v="${mode_v}"; right_v="$(TEXTDOMAIN="elive-tools" eval_gettext "OK")"; details_v="${1:-}"
+      [[ -z "${msg_v}" ]] && el_warning "guitool: mode '${mode_v}' called without a message"
+      ;;
     question|yesnoquestion)
       kind_v="question"; positive_v="right"
       # optional positional button labels after the message (old API)
       left_v="${1:-$(TEXTDOMAIN="elive-tools" eval_gettext "No")}"
       right_v="${2:-$(TEXTDOMAIN="elive-tools" eval_gettext "Yes")}"
+      [[ -z "${msg_v}" ]] && el_warning "guitool: mode '${mode_v}' called without a message"
       ;;
     rebootwanted)
       kind_v="question"; positive_v="right"

@@ -62,7 +62,7 @@ exit_error(){
     if [[ -s "$temp_error" ]] ; then
         guitool error "Error, $( cat "${temp_error}" )"
     else
-        $guitool --error
+        guitool error
     fi
 
     exit
@@ -89,7 +89,7 @@ pass_verify(){
 
     if [[ -z "$userpass" ]] ; then
         guitool error "$( eval_gettext "Enter a password to continue. This password will secure your system." )"
-        userpass="$( $guitool --entry --hide-text --text="$( eval_gettext "Insert a password for your computer." )" )"
+        userpass="$( guitool entry --hide-text --text="$( eval_gettext "Insert a password for your computer." )" )"
     fi
 
     # request valid chars {{{
@@ -97,27 +97,27 @@ pass_verify(){
     do
         if printf "%s" "$userpass" | grep -qs '\\' ; then
             guitool error "$( eval_gettext "You cannot use the slash character, use a different password" )"" (\\)."
-            userpass="$( $guitool --entry --hide-text --text="$( eval_gettext "Insert a password for your computer." )" )"
+            userpass="$( guitool entry --hide-text --text="$( eval_gettext "Insert a password for your computer." )" )"
         fi
 
         if printf "%s" "$userpass" | grep -qs -- "-" ; then
             guitool error "$( eval_gettext "You cannot use this character, use a different password:" )"" (-)."
-            userpass="$( $guitool --entry --hide-text --text="$( eval_gettext "Insert a password for your computer." )" )"
+            userpass="$( guitool entry --hide-text --text="$( eval_gettext "Insert a password for your computer." )" )"
         fi
 
         if printf "%s" "$userpass" | grep -qs "'" ; then
             guitool error "$( eval_gettext "You cannot use quotes. Choose a different password." )"" (')."
-            userpass="$( $guitool --entry --hide-text --text="$( eval_gettext "Insert a password for your computer." )" )"
+            userpass="$( guitool entry --hide-text --text="$( eval_gettext "Insert a password for your computer." )" )"
         fi
 
         if printf "%s" "$userpass" | grep -qs '`' ; then
             guitool error "$( eval_gettext "You cannot use quotes. Choose a different password." )"" (\`)."
-            userpass="$( $guitool --entry --hide-text --text="$( eval_gettext "Insert a password for your computer." )" )"
+            userpass="$( guitool entry --hide-text --text="$( eval_gettext "Insert a password for your computer." )" )"
         fi
 
         if printf "%s" "$userpass" | grep -qs '"' ; then
             guitool error "$( eval_gettext "You cannot use the double-quote character, use a different password" )"" (\")."
-            userpass="$( $guitool --entry --hide-text --text="$( eval_gettext "Insert a password for your computer." )" )"
+            userpass="$( guitool entry --hide-text --text="$( eval_gettext "Insert a password for your computer." )" )"
         fi
     done
 }
@@ -128,13 +128,13 @@ pass_step(){
     local translated_message
     translated_message="$( printf "$( eval_gettext "Insert a new password for user %s" )" "$username" )"
 
-    userpass="$( $guitool --entry --hide-text --text="$translated_message" || echo cancel )"
+    userpass="$( guitool entry --hide-text --text="$translated_message" || echo cancel )"
 
     [[ "$userpass" = "cancel" ]] && exit 1
 
-    repeatpass="$( $guitool --entry --hide-text --text="$( eval_gettext "Insert it again for confirmation" )" || echo cancel )"
+    repeatpass="$( guitool entry --hide-text --text="$( eval_gettext "Insert it again for confirmation" )" || echo cancel )"
     if [[ "$repeatpass" = "cancel" ]] || [[ -z "$repeatpass" ]] ; then
-        $guitool --error
+        guitool error
         exit 1
     fi
 
@@ -438,7 +438,7 @@ user_add(){
     username="${username%%+(-)}"
 
     if [[ -n "$answer" ]] && [[ "$username" != "$answer" ]] ; then
-        answer="$( $guitool --entry --entry-text="$username" --text="$( eval_gettext "Warning: Invalid username due to the presence of invalid characters. It has been converted to this one instead. Please continue or choose another." )" )"
+        answer="$( guitool entry --entry-text="$username" --text="$( eval_gettext "Warning: Invalid username due to the presence of invalid characters. It has been converted to this one instead. Please continue or choose another." )" )"
         verify_result "$answer"
         username="$answer"
         username="${username// /_}"
@@ -643,7 +643,7 @@ user_del(){
     username="$( echo "${userlist[@]}" | tr ' ' '\n' | $guitool --list --column="$( eval_gettext "User" )" --text="$( eval_gettext "Select the user that you want to remove" )" || echo cancel )"
 
     if [[ "$username" = "cancel" ]] || [[ -z "$username" ]] ; then
-        $guitool --error
+        guitool error
         exit 1
     fi
 
@@ -715,7 +715,7 @@ pass_change(){
 
     username="$( echo "root ${userlist[*]}" | tr ' ' '\n' | $guitool --list --column="$( eval_gettext "User" )" --text="$( eval_gettext "Select the user to change its password" )" || echo cancel )"
     if [[ "$username" = "cancel" ]] || [[ -z "$username" ]] ; then
-        $guitool --error
+        guitool error
         exit 1
     fi
 

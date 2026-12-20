@@ -59,7 +59,7 @@ main(){
             ;;
         desktop)
             guitool info "$( eval_gettext "You're using the Enlightenment desktop customized by Elive, so make sure the issue isn't specific to Elive, you can get help in our forums, then report the problem to either Elive or the Enlightenment developers." )"
-            if $guitool --question --cancel-label="No" --text="$( eval_gettext "Do you want to report the issue to the Enlightenment (your desktop) developers? Select NO if you want to report it to Elive instead." )" ; then
+            if guitool question --cancel-label="No" --text="$( eval_gettext "Do you want to report the issue to the Enlightenment (your desktop) developers? Select NO if you want to report it to Elive instead." )" ; then
                 if [[ -n "$EROOT" ]] ; then
                     guitool info "Important: Make sure you have a login or register. Select Maniphest to report the issue. Select 'Create Task' in the corner. Be descriptive in the title and details. Assign it to 'raster' so the author can be informed about it, set the Tag to 'enlightenment-git'." &
                     sleep 4

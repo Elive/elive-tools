@@ -202,7 +202,7 @@ run_compiler(){
     # PKGBUILD files
     if echo "$file" | grep -qs ".*PKGBUILD$" ; then
 
-        if $guitool --question --cancel-label="$( eval_gettext "No" )" --ok-label="$( eval_gettext "Yes" )" --text="$( eval_gettext "PKGBUILD files are meant to build a package, proceed?" )" ; then
+        if guitool question --cancel-label="$( eval_gettext "No" )" --ok-label="$( eval_gettext "Yes" )" --text="$( eval_gettext "PKGBUILD files are meant to build a package, proceed?" )" ; then
 
             # deps
             if ! el_dependencies_check "makedeb" 2>/dev/null ; then
@@ -302,7 +302,7 @@ run_script(){
     #fi
 
     if ! [[ "$UID" = 0 ]] ; then
-        if $guitool --question --cancel-label="$( eval_gettext "No" )" --ok-label="$( eval_gettext "Yes" )" --text="$( eval_gettext "Do you need administrator privileges to run this file? This is often required if you are attempting to install software or a driver on your system. We recommend first trying to run the file without administrator privileges." )" ; then
+        if guitool question --cancel-label="$( eval_gettext "No" )" --ok-label="$( eval_gettext "Yes" )" --text="$( eval_gettext "Do you need administrator privileges to run this file? This is often required if you are attempting to install software or a driver on your system. We recommend first trying to run the file without administrator privileges." )" ; then
             is_root_wanted=1
         fi
     fi
@@ -335,7 +335,7 @@ run_script(){
     # AppImage files
     if echo "$file" | grep -qsi ".*\.AppImage$" ; then
 
-        if ! $guitool --question --cancel-label="$( eval_gettext "No" )" --ok-label="$( eval_gettext "Yes" )" --text="$( eval_gettext "Run this AppImage it in sandbox mode? Strongly suggested for security reasons unless you need to run it under your own system" )" ; then
+        if ! guitool question --cancel-label="$( eval_gettext "No" )" --ok-label="$( eval_gettext "Yes" )" --text="$( eval_gettext "Run this AppImage it in sandbox mode? Strongly suggested for security reasons unless you need to run it under your own system" )" ; then
             options_appimage="--no-sandbox ${options_appimage}"
         fi
         local message_appimage_important

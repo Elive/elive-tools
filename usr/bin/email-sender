@@ -483,7 +483,7 @@ do_configure(){
 
         case "$email_account_type" in
             cancel)
-                $guitool --error
+                guitool error
                 exit 1
                 ;;
             other)
@@ -546,15 +546,15 @@ do_configure(){
         SMTP)
             local message_ask_smtp_url
             message_ask_smtp_url="$( printf "$( eval_gettext "Insert the URL for your SMTP connection." )" "" )"
-            smtp_url="$( $guitool --entry --entry-text="smtp.yourdomain.com" --text="$message_ask_smtp_url" || echo "" )"
+            smtp_url="$( guitool entry --entry-text="smtp.yourdomain.com" --text="$message_ask_smtp_url" || echo "" )"
 
             local message_ask_smtp_port
             message_ask_smtp_port="$( printf "$( eval_gettext "Insert the port to connect to your SMTP. The most common ones are 587, 465, 25." )" "" )"
-            smtp_port="$( $guitool --entry --entry-text="587" --text="$message_ask_smtp_port" || echo "" )"
+            smtp_port="$( guitool entry --entry-text="587" --text="$message_ask_smtp_port" || echo "" )"
 
             local message_ask_imap_url
             message_ask_imap_url="$( printf "$( eval_gettext "Insert the IMAP address to check your email." )" "" )"
-            imap_url="$( $guitool --entry --entry-text="mail.yourdomain.com" --text="$message_ask_imap_url" || echo "" )"
+            imap_url="$( guitool entry --entry-text="mail.yourdomain.com" --text="$message_ask_imap_url" || echo "" )"
 
             if [[ -z "$smtp_url" ]] || [[ -z "$smtp_port" ]] || [[ -z "$imap_url" ]] ; then
                 guitool error "$( eval_gettext "Missing values. Aborting..." )"

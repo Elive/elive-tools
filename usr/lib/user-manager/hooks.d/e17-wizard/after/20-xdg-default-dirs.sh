@@ -477,15 +477,15 @@ main(){
         local message_migrated_files
         message_migrated_files="$( printf "$( eval_gettext "Some configurations of your user have been migrated to the new directory names in your new language. Check changes by opening a terminal and running this command: %s" )" "cat $cachedir/logs.txt " )"
 
-        zenity --info --text="$message_migrated_files" || true
+        guitool info "$message_migrated_files" || true
 
         if LC_ALL=C dpkg --compare-versions "$eliveversion" "lt" "2.2.9" && el_check_version_development_is_days_recent 20 ; then
             local message_share_results
             message_share_results="$( printf "$( eval_gettext "Since you are testing a Beta version of Elive, we cannot guarantee that everything was migrated properly. Please help us improve the migration tools by sending the content of the file '%s' to Thanatermesis (via website). He will let you know if all is well. By submitting these details, you can contribute by reporting any possible errors." )" "$cachedir/logs-unknown-filetypes.txt" )"
-            if zenity --question --text="$message_share_results" ; then
+            if guitool question "$message_share_results" ; then
                 hexchat &
                 sleep 5
-                zenity --info --text="Now, the easiest way is to open a terminal and run this command:  elivepaste ${cachedir}/logs-unknown-filetypes.txt" || true
+                guitool info "Now, the easiest way is to open a terminal and run this command:  elivepaste ${cachedir}/logs-unknown-filetypes.txt" || true
             fi
         fi
     fi

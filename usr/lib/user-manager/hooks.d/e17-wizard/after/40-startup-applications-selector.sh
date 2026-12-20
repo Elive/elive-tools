@@ -440,7 +440,7 @@ main(){
                 fi
             done
             if [[ -n "$polkit_desktop_valid" ]] ; then
-                if zenity --question --text="$( eval_gettext "The Polkit authentication agent is not included, needed for proper system function (e.g., using media devices or mounting hard disks). Elive can add a special config for disk use. Are you sure you want to disable it?" )" ; then
+                if guitool question "$( eval_gettext "The Polkit authentication agent is not included, needed for proper system function (e.g., using media devices or mounting hard disks). Elive can add a special config for disk use. Are you sure you want to disable it?" )" ; then
                     is_polkit_auth_disabled_wanted=1
                 else
                     # re-enable it
@@ -460,7 +460,7 @@ main(){
 
             # we don't want the daemon running, but user needs to access to disks, ask him
             if ((is_polkit_auth_disabled_wanted)) ; then
-                if zenity --question --text="$( eval_gettext "Do you want to enable full hard disk access for this user? (recommended)" )" ; then
+                if guitool question "$( eval_gettext "Do you want to enable full hard disk access for this user? (recommended)" )" ; then
                     #cat > /var/lib/polkit-1/localauthority/10-vendor.d/10-live-cd.pkla << EOF
                     cat > /tmp/.$(basename $0 )-${USER}.txt << EOF
 # Policy to allow the user $USER to bypass policykit
@@ -490,7 +490,7 @@ EOF
             fi
         done
         if ! ((is_gdu_notif_included)) && [[ -n "$gdu_desktop_valid" ]] ; then
-            if zenity --question --text="$( eval_gettext "GDU notifications are not included. These alert you to hard disk errors. Are you sure you want to disable them?" )" ; then
+            if guitool question "$( eval_gettext "GDU notifications are not included. These alert you to hard disk errors. Are you sure you want to disable them?" )" ; then
                 true
             else
                 # re-enable it

@@ -42,7 +42,7 @@ Arguments:
 # fi
 # if (ps up $PROCCESS) 1>/dev/null 2>&1 ; then
 #     # el_error "$(basename $0) already running"
-#     zenity --error --text="$( eval_gettext "The wallpaper tool is still doing some tasks, please wait a few seconds..." )"
+#     guitool error "$( eval_gettext "The wallpaper tool is still doing some tasks, please wait a few seconds..." )"
 #     exit
 # else
 #     echo $$ > "$lockfile"
@@ -90,7 +90,7 @@ main(){
         #         backgrounds_dir="$HOME/.e/e17/backgrounds"
         #         ;;
         #     *)
-        #         # zenity --warning --text="Wallpapers configurator for newer version of Enlightenment is not yet implemented, try to do it manually from its configurations"
+        #         # guitool warning "Wallpapers configurator for newer version of Enlightenment is not yet implemented, try to do it manually from its configurations"
         #         backgrounds_dir="$HOME/.e/e/backgrounds"
         #         ;;
         # esac

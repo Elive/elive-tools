@@ -45,7 +45,7 @@ main(){
             eet -d e.cfg config e.cfg.src
 
             if ! grep -qs "value \"icon_theme\" string: \"gnome\";" e.cfg.src && [[ -s "/usr/share/icons/gnome/index.theme" ]] ; then
-                zenity --warning --text="$( eval_gettext "Your desktop has not been correctly configured. So we will try again." )"
+                guitool warning "$( eval_gettext "Your desktop has not been correctly configured. So we will try again." )"
                 e17-restart-and-remove-conf-file-WARNING-dont-complain
             fi
 
@@ -60,7 +60,7 @@ main(){
         if [[ -e "/tmp/.${USER}-e-wizard-finished.stamp" ]] ; then
             rm -f "/tmp/.${USER}-e-wizard-finished.stamp"
         else
-            zenity --warning --text="$( eval_gettext "Your desktop has not been correctly configured. So we will try again." )"
+            guitool warning "$( eval_gettext "Your desktop has not been correctly configured. So we will try again." )"
             e17-restart-and-remove-conf-file-WARNING-dont-complain
         fi
     fi

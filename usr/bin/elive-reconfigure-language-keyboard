@@ -90,7 +90,7 @@ main(){
     # }}}
 
     # mode basic or advanced {{{
-    #if zenity --question --text="Do you want to use the basic and easier interface instead of the advanced and complete one?" ; then
+    #if guitool question "Do you want to use the basic and easier interface instead of the advanced and complete one?" ; then
     $yad --on-top --image="gtk-dialog-question" --text="$( eval_gettext "Do you want to use the basic and simpler interface instead of the advanced and complete one? With the Advanced mode you have more options." )" --button=gtk-quit:0 --button="Advanced!gtk-no:2" --button="Basic!gtk-yes:1"
     case "$?" in
         1)
@@ -104,7 +104,7 @@ main(){
             ;;
     esac
 
-    # if zenity --question --text="$( eval_gettext "Do you want to use the basic and simpler interface instead of the advanced and complete one?" )" ; then
+    # if guitool question "$( eval_gettext "Do you want to use the basic and simpler interface instead of the advanced and complete one?" )" ; then
     #     is_basic_mode=1
     # fi
 
@@ -220,7 +220,7 @@ EOF
                 XKBVARIANT="$( echo "$XKBVARIANT" | awk '{print $1}' )"
 
                 if [[ "$XKBVARIANT" = "Other" ]] ; then
-                    zenity --info --text="$( eval_gettext "For other keyboard types like 'latam' for South America or many more options, you need to re-run this tool and choose the 'Advanced' mode." )"
+                    guitool info "$( eval_gettext "For other keyboard types like 'latam' for South America or many more options, you need to re-run this tool and choose the 'Advanced' mode." )"
                     unset XKBVARIANT
                 fi
 
@@ -332,11 +332,11 @@ EOF
     # warn user that extra configurations are needed
     # e24+
     if [[ -n "$E_START" ]] ; then
-        zenity --info --text="$( eval_gettext "You've set your preferred language and keyboard. To activate them, select them in your desktop settings." )"
+        guitool info "$( eval_gettext "You've set your preferred language and keyboard. To activate them, select them in your desktop settings." )"
     else
         # just say ok
         if ! grep -Fqs "boot=live" /proc/cmdline ; then
-            zenity --info --text="$( eval_gettext "Changes have been saved. To apply the new settings, you must reboot your computer or log in again on your desktop." )"
+            guitool info "$( eval_gettext "Changes have been saved. To apply the new settings, you must reboot your computer or log in again on your desktop." )"
         fi
     fi
 

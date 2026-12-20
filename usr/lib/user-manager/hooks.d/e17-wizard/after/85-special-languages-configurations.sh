@@ -20,12 +20,12 @@ suggest_emodule_flag_keyboard(){
         message_suggestion_flag="$( printf "$( eval_gettext "Tip: Your country has different keyboard layouts; if you want fast switching between different language layouts, right-click on the shelf in the corner to add the keyboard gadget." )" "" )"
 
         if ! [[ "$MACHINE_VIRTUAL" = "yes" ]] ; then
-            zenity --info --text="$message_suggestion_flag"
+            guitool info "$message_suggestion_flag"
         fi
     # else
     #     # e16
     #     true
-    #     # zenity --info --text="$( eval_gettext "" )" "" || true
+    #     # guitool info "$( eval_gettext "" )" "" || true
     # fi
 }
 
@@ -250,7 +250,7 @@ main(){
         fi
 
         # install
-        if zenity --question --text="$message_asking" ; then
+        if guitool question "$message_asking" ; then
             # install
             if [[ -n "$package" ]] ; then
                 el_dependencies_install "$package"
@@ -315,7 +315,7 @@ main(){
             # fcitx5-configtool
 
             # instructions
-            zenity --info --text="$message_instructions" || true
+            guitool info "$message_instructions" || true
 
             # demo typing
             export GTK_IM_MODULE="fcitx"
@@ -335,7 +335,7 @@ main(){
                 } >> "$HOME/.profile"
             fi
 
-            zenity --entry --text="$( eval_gettext "Try here your keyboard layout." )" || true
+            guitool entry "$( eval_gettext "Try here your keyboard layout." )" || true
 
             # install permanently among reboots
             if [[ -e "/usr/share/applications/org.fcitx.Fcitx5.desktop" ]] ; then
@@ -350,7 +350,7 @@ main(){
             fi
 
             # final note
-            # zenity --info --text="$( eval_gettext "You can install multiple Fcitx5 packages to support your language. If you find a better alternative, please report it to Elive so it can be implemented and work for everyone." )" || true
+            # guitool info "$( eval_gettext "You can install multiple Fcitx5 packages to support your language. If you find a better alternative, please report it to Elive so it can be implemented and work for everyone." )" || true
         fi
 
         # add package in installed system

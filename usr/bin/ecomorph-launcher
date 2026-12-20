@@ -329,22 +329,22 @@ abort_with_fallback_wm(){
     if ((is_elive_helper)) ; then
         case "$1" in
             virtual)
-                zenity --error --text="$( eval_gettext "These special features require 3D accelerated drivers which don't work on virtual machines. Use Elive on a real computer to have these features." )"
+                guitool error "$( eval_gettext "These special features require 3D accelerated drivers which don't work on virtual machines. Use Elive on a real computer to have these features." )"
                 ;;
             traditional)
-                zenity --error --text="$( eval_gettext "These special features require 3D accelerated drivers. You are using a standard driver that is more compatible and can make your graphical interface work but is insufficient to enable the special effects. This can happen with very old computers or very recent ones, you can try a different version of Elive using different driver setups." )"
+                guitool error "$( eval_gettext "These special features require 3D accelerated drivers. You are using a standard driver that is more compatible and can make your graphical interface work but is insufficient to enable the special effects. This can happen with very old computers or very recent ones, you can try a different version of Elive using different driver setups." )"
                 ;;
             nvidia)
-                zenity --error --text="$( eval_gettext "These special features require 3D accelerated drivers. You are using an Nvidia driver which appears to be incompatible." )"
+                guitool error "$( eval_gettext "These special features require 3D accelerated drivers. You are using an Nvidia driver which appears to be incompatible." )"
                 ;;
             flags)
-                zenity --error --text="$( eval_gettext "These special features require 3D accelerated drivers. But the driver you use doesn't appear to have the required features to make Ecomorph work properly. Maybe you can try with a different driver, also a newer version of Elive might solve the problem using updated drivers." )"
+                guitool error "$( eval_gettext "These special features require 3D accelerated drivers. But the driver you use doesn't appear to have the required features to make Ecomorph work properly. Maybe you can try with a different driver, also a newer version of Elive might solve the problem using updated drivers." )"
                 ;;
             driver)
-                zenity --error --text="$( eval_gettext "These special features require compatible 3D accelerated drivers. Try to load the Ecomorph module manually, if it works correctly on your computer, report this issue to the Elive BTS." )"
+                guitool error "$( eval_gettext "These special features require compatible 3D accelerated drivers. Try to load the Ecomorph module manually, if it works correctly on your computer, report this issue to the Elive BTS." )"
                 ;;
             multiscreens)
-                zenity --error --text="$( eval_gettext "The Ecomorph module may not work well with multiple screens. Help improve this feature by accessing the source code on GitHub at github.com/Elive." )"
+                guitool error "$( eval_gettext "The Ecomorph module may not work well with multiple screens. Help improve this feature by accessing the source code on GitHub at github.com/Elive." )"
                 ;;
         esac
     fi
@@ -378,7 +378,7 @@ main(){
     cpubogomips="$( grep bogomips /proc/cpuinfo | sed -e 's|^.*: ||g' -e 's|\..*$||g' | tr ' ' '\n' | grep "[[:digit:]]" | head -1 )"
 
     if [[ "${memory}" -lt "800000" ]] || [[ "$cpubogomips" -lt 2800 ]] ; then
-        zenity --info --text="$( eval_gettext "Seems like you have a slow computer, if you feel your desktop gets slower with the special effects enabled, just disable the Ecomorph module." )"
+        guitool info "$( eval_gettext "Seems like you have a slow computer, if you feel your desktop gets slower with the special effects enabled, just disable the Ecomorph module." )"
     fi
 
 
@@ -386,7 +386,7 @@ main(){
     #if el_verify_internet ; then
     #cd /tmp
 
-    #if zenity --question --text="$( eval_gettext "Do you want to try the preview of the desktop theme on which we are currently working ?" )" ; then
+    #if guitool question "$( eval_gettext "Do you want to try the preview of the desktop theme on which we are currently working ?" )" ; then
     #curl -L -s -A Mozilla https://www.elivecd.org/elive_3.0_light_development.edj
     #sudo -H mv *edj /usr/share/enlightenment/data/themes/
     #sudo -H chown root:root /usr/share/enlightenment/data/themes/*edj
@@ -441,11 +441,11 @@ main(){
 
     # note: ecomp.sh is needed to detect if emodule-ecomorph is installed (not the lib but the module)
     if ((has_glxinfo_ecomorph_compatibility)) && [[ -x "$(which ecomorph)" ]] && [[ "$( which ecomp.sh )" ]] ; then
-        if zenity --question --text="$( eval_gettext "Activate experimental visual effects? Your desktop will have extra features, look nicer, and in some cases be faster. You can deactivate them later by disabling the Ecomorph module." )" ; then
+        if guitool question "$( eval_gettext "Activate experimental visual effects? Your desktop will have extra features, look nicer, and in some cases be faster. You can deactivate them later by disabling the Ecomorph module." )" ; then
             #Some slow computers can also have the desktop slower.
 
             if ! ((is_wheezy)) ; then
-                if zenity --question --text="$( eval_gettext "This feature isn't ready on the new versions, we have an issue with library linking in the compilation. But you can help make it work if you know C programming or Makefiles compiling. Do you want to help us make it work?" )" ; then
+                if guitool question "$( eval_gettext "This feature isn't ready on the new versions, we have an issue with library linking in the compilation. But you can help make it work if you know C programming or Makefiles compiling. Do you want to help us make it work?" )" ; then
                     web-launcher "https://forum.elivelinux.org/t/ecomorph-issue-to-include-it-in-newer-versions/1000"
                 fi
                 exit
@@ -478,7 +478,7 @@ main(){
                 fi
             fi
 
-            #zenity --info --text="$message_warn_user" || true
+            #guitool info "$message_warn_user" || true
 
             el_speak_text "starting metamorphosization"
 
@@ -501,10 +501,10 @@ main(){
                     sleep 1
                     #enlightenment_remote -restart
                     sleep 5
-                    #zenity --info --text="$( eval_gettext "Applications already opened will not be included in the Ecomorph layer - only the ones that you open from now on. To have Ecomorph fully functioning, log out and in again." )" || true
-                    zenity --info --text="$( eval_gettext "Your opened applications will not be included in the Ecomorph layer, only the ones that you open from now on. If it does not work correctly, log out and back in again." )" || true
+                    #guitool info "$( eval_gettext "Applications already opened will not be included in the Ecomorph layer - only the ones that you open from now on. To have Ecomorph fully functioning, log out and in again." )" || true
+                    guitool info "$( eval_gettext "Your opened applications will not be included in the Ecomorph layer, only the ones that you open from now on. If it does not work correctly, log out and back in again." )" || true
                     #sleep 10
-                    #zenity --info --text="$( eval_gettext "In order to improve your experience you can enable some hotkeys to trigger special features like the Expo, the windows transparecy value, or the window switcher in your Enlightenment preferences, keybindings." )" || true
+                    #guitool info "$( eval_gettext "In order to improve your experience you can enable some hotkeys to trigger special features like the Expo, the windows transparecy value, or the window switcher in your Enlightenment preferences, keybindings." )" || true
                     is_ecomorph_working=1
                     break
                 fi
@@ -514,7 +514,7 @@ main(){
             if ! ((is_ecomorph_working)) ; then
                 enlightenment_remote -module-disable ecomorph
                 enlightenment_remote -module-unload ecomorph
-                zenity --warning --text="$( eval_gettext "Ecomorph will probably not work on this computer due to your graphics hardware. You can try to manually enable the module in Settings/Modules, but if it still does not work, you will need to try using it on a different computer." )"
+                guitool warning "$( eval_gettext "Ecomorph will probably not work on this computer due to your graphics hardware. You can try to manually enable the module in Settings/Modules, but if it still does not work, you will need to try using it on a different computer." )"
 
                 exit
             fi
@@ -526,7 +526,7 @@ main(){
 
             # wait 5 minutes before to ask if continue using it
             if ! grep -qs "boot=live" /proc/cmdline ; then
-                enlightenment_remote -exec-cmd "sleep 300 ; if zenity --question --text='$message_want_to_continue_using' ; then true ; else enlightenment_remote -module-disable ecomorph || true ; fi "
+                enlightenment_remote -exec-cmd "sleep 300 ; if guitool question '$message_want_to_continue_using' ; then true ; else enlightenment_remote -module-disable ecomorph || true ; fi "
             fi
 
             true

@@ -50,7 +50,7 @@ main(){
                 message_translated="Elive is translated in a ${percent}% to your language, you can improve these translations by using the application called eltrans and it will help everybody to enjoy them."
 
                 if [[ "$percent" -ge 0 ]] && [[ "$percent" -le 100 ]] ; then
-                    zenity --info --text="$message_translated"
+                    guitool info "$message_translated"
                 fi
             fi
         fi

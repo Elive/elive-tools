@@ -115,14 +115,14 @@ main(){
                 ;;
             *)
                 el_error "$( eval_gettext "Unknown desktop found." ): $user_active_desktop"
-                zenity --error --text="$( eval_gettext "Unknown desktop found." )"
+                guitool error "$( eval_gettext "Unknown desktop found." )"
                 exit
                 ;;
         esac
 
     else
         el_error "$( eval_gettext "No desktop found." )"
-        zenity --error --text="$( eval_gettext "No desktop found." )"
+        guitool error "$( eval_gettext "No desktop found." )"
         exit
     fi
 

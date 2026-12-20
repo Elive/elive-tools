@@ -40,7 +40,7 @@ main(){
     if [[ -n "$EROOT" ]] ; then
 
         # update: not needed, user don't needs this
-        #if zenity --question --text="$( eval_gettext "Do you want to enable composite layer? It will give you transparencies and a nicer looking desktop." )" ; then
+        #if guitool question "$( eval_gettext "Do you want to enable composite layer? It will give you transparencies and a nicer looking desktop." )" ; then
             #eesh compmgr start
             #is_composite_e16_started=1
         #else
@@ -136,7 +136,7 @@ main(){
                 message_gl="$( printf "$( eval_gettext "You're using stable software-based rendering for your desktop, but you can switch to hardware-accelerated rendering (GL mode) for better speed and smoother performance, especially with videos, just keep in mind that this can be unstable depending on your graphics card and drivers, you can always go back to software mode." )" )"
 
                 if ! [[ "$MACHINE_VIRTUAL" = "yes" ]] ; then
-                    zenity --info --text="$message_gl" || true
+                    guitool info "$message_gl" || true
                 fi
                 ;;
             2)
@@ -145,14 +145,14 @@ main(){
                     # if [[ "$E_HOME_DIR" = "$HOME/.e/e17" ]] ; then
                         local message_vbox
                         message_vbox="$( printf "$( eval_gettext "Hardware acceleration might not function properly in a virtual machine. We recommend to have it disabled in the desktop startup options." )" "" )"
-                        zenity --warning --text="$message_vbox"
+                        guitool warning "$message_vbox"
                     # fi
 
                 else
                     local message_gl
                     message_gl="$( printf "$( eval_gettext "Hardware acceleration speeds up your desktop and makes it feel smoother, enhancing video playback and usability, but if your graphics card drivers are unstable, it can lead to bugs or visual issues, and you might need to switch to software mode in the compositor options or turn off acceleration in a new desktop setup." )" )"
 
-                    zenity --info --text="$message_gl" || true
+                    guitool info "$message_gl" || true
 
                     # vsync ?
                     if grep -F 'value "vsync"' "$temp" | sed -e 's|^.*: ||g' -e 's|;.*$||g' | tail -1 | grep -Fqs "1" ; then
@@ -160,7 +160,7 @@ main(){
                     else
                         local message_vsync_disabled
                         message_vsync_disabled="$( printf "$( eval_gettext "You did not select the %s option for the compositor (vertical synchronization). This option allows you to play smoother videos without horizontal lines. Go to the options panel and then to the compositor settings." )" "vsync" )"
-                        zenity --info --text="$message_vsync_disabled" || true
+                        guitool info "$message_vsync_disabled" || true
                     fi
                 fi
 
@@ -172,7 +172,7 @@ main(){
                 #message_intel_buggy="$( printf "$( eval_g
                 #ettext "Note Intel cards: There's a known problem with the blanking (screensaver) powersavign feature on this version of the Intel drivers, which turns your desktop unrensponsive, if you really want automatic screen blanking you should use instead the software-mode of composite, but if you don't need it, just don't turn it on and everything else is fine." )" )"
 
-                #zenity --info --text="$message_intel_buggy" || true
+                #guitool info "$message_intel_buggy" || true
                 #fi
                 #fi
 

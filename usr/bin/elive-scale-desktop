@@ -432,7 +432,7 @@ main(){
 
     # update sizes
     if [[ "${dpi}" != *"x"* ]] ; then
-        zenity --error --text="Wrong value inserted"
+        guitool error "Wrong value inserted"
         exit 1
     fi
 

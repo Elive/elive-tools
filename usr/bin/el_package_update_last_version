@@ -177,7 +177,7 @@ main(){
             if [[ -n "$DISPLAY" ]] ; then
                 if ((is_mode_force)) ; then
                     if ! ((is_quiet)) ; then
-                        zenity --info --text="$message_upgrade_force" || true
+                        guitool info "$message_upgrade_force" || true
                     fi
                     if ! el_dependencies_install "$packagename" ; then
                         exit 1
@@ -190,7 +190,7 @@ main(){
                         fi
                         exit 0
                     else
-                        if zenity --question --text="$message_upgrade_please" ; then
+                        if guitool question "$message_upgrade_please" ; then
                             if ! el_dependencies_install "$packagename" ; then
                                 exit 1
                             fi

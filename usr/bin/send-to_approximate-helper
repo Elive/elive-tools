@@ -46,7 +46,7 @@ main(){
             message_unabletofound="$( printf "$( eval_gettext "Unable to find the location of %s." )" "$where" )"
         fi
 
-        zenity --error --text="$message_unabletofound"
+        guitool error "$message_unabletofound"
         exit
     fi
 

@@ -1052,7 +1052,7 @@ guitool_list(){
   local text_v="" mode_v="single" columns_v="" pcol_v="" ncols_v=0 check_v=0 noitems_v=0
   local limit_v="" tail_v=0 listen_v=0 editable_v=0 rowact_v="" dclick_v="" expanded_v=0
   local rest_v name_v tag_v item_v status_v cell_v n_v rc_v=0 out_v=""
-  local col_a=() opt_a=() row_a=() colplain_a=() data_a=() c_v sc_v="" col_v="" cols_last_v=""
+  local col_a=() opt_a=() row_a=() colplain_a=() data_a=() hidecol_a=() hidecol_nums_v=" " c_v sc_v="" col_v="" cols_last_v=""
   local idspec_v id_v parent_v depth_v support_v="yad zenity dialog"
   local -A depth_map=()
   local -a GUITOOL_USEROPTS_a=()
@@ -1078,9 +1078,9 @@ guitool_list(){
                         || { columns_v="${col_v}" ; cols_last_v="column" ; }
                       ;;
       --print-column) pcol_v="${2}"; shift 2 ;;
-      --hide-column)  # accepted for compatibility with zenity/yad lists
-                      shift 2 ;;
-      --hide-column=*) shift 1 ;;
+      --print-column=*) pcol_v="${1#--print-column=}"; shift 1 ;;
+      --hide-column)  hidecol_a+=( --hide-column="${2}" ); hidecol_nums_v+=" ${2} "; shift 2 ;;
+      --hide-column=*) hidecol_a+=( "${1}" ); hidecol_nums_v+=" ${1#--hide-column=} "; shift 1 ;;
       --limit)        limit_v="${2}"; shift 2 ;;
       --tail)         tail_v=1; shift ;;
       --listen)       listen_v=1; shift ;;
@@ -1160,9 +1160,9 @@ guitool_list(){
             data_a+=( "${1}" ); shift
           done
         done
-        out_v="$(guitool_run "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --list "${opt_a[@]}" --text="${text_v}" "${col_a[@]}" --print-column="${pcol_v}" --separator='|' "${data_a[@]}")"
+        out_v="$(guitool_run "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --list "${opt_a[@]}" --text="${text_v}" "${col_a[@]}" "${hidecol_a[@]}" --print-column="${pcol_v}" --separator='|' "${data_a[@]}")"
       else
-        out_v="$(guitool_run "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --list --text="${text_v}" "${opt_a[@]}" "${col_a[@]}" --print-column="${pcol_v}" --separator='|' "${@}")"
+        out_v="$(guitool_run "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --list --text="${text_v}" "${opt_a[@]}" "${col_a[@]}" "${hidecol_a[@]}" --print-column="${pcol_v}" --separator='|' "${@}")"
       fi
       rc_v=$?
       out_v="$(printf '%s\n' "${out_v}" | sed 's/|$//')"
@@ -1170,7 +1170,7 @@ guitool_list(){
     zenity)
       case "${mode_v}" in multiple) opt_a=( --multiple ) ;; checklist) opt_a=( --checklist ) ;; radiolist) opt_a=( --radiolist ) ;; esac
       [[ "${pcol_v}" == "all" ]] && pcol_v="ALL"
-      out_v="$(guitool_run "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --list --text="${text_v}" "${opt_a[@]}" "${colplain_a[@]}" --print-column="${pcol_v}" --separator=$'\n' "${@}")"
+      out_v="$(guitool_run "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --list --text="${text_v}" "${opt_a[@]}" "${colplain_a[@]}" "${hidecol_a[@]}" --print-column="${pcol_v}" --separator=$'\n' "${@}")"
       rc_v=$?
       ;;
     gum)
@@ -1203,6 +1203,8 @@ guitool_list(){
       if [[ "${mode_v}" != "tree" && $(( ncols_v - check_v )) -eq 1 ]]; then
         noitems_v=1
         opt_a=( --no-items "${opt_a[@]}" )
+      elif [[ "${mode_v}" != "tree" && "${hidecol_nums_v}" == *" ${pcol_v} "* ]]; then
+        opt_a=( --no-tags "${opt_a[@]}" )
       fi
       if [[ "${mode_v}" == "tree" ]] ; then
         # rows: "id[:parent]" + cells -> tag=id, item=cells, status=off, depth
@@ -1389,7 +1391,7 @@ guitool_form(){
         [[ "${changed_v}" != "@"* ]] && changed_v="@${changed_v}"
         changed_a+=( --changed-action="${changed_v}" )
       fi
-      out_v="$(guitool_run "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" "${GUITOOL_USEROPTS_a[@]}" --form --text="${text_v}" --date-format=%Y-%m-%d "${changed_a[@]}" "${GUITOOL_FIELDS_a[@]}" "${GUITOOL_VALUES_a[@]}")"
+      out_v="$(guitool_run "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --form --text="${text_v}" --date-format=%Y-%m-%d "${changed_a[@]}" "${GUITOOL_FIELDS_a[@]}" "${GUITOOL_VALUES_a[@]}")"
       rc_v=$?
       out_v="${out_v%|}"
       ;;
@@ -1953,10 +1955,10 @@ guitool_opts_parse(){
   _GUITOOL_OPTS_N=0
   while [[ $# -gt 0 && "${1}" == --* ]] ; do
     case "${1}" in
-      --width|--height|--title|--image)
+      --width|--height|--title|--image|--timeout|--ok-label|--cancel-label|--window-icon|--icon|--mark|--button)
         [[ $# -ge 2 ]] || break
         GUITOOL_USEROPTS_a+=( "${1}=${2}" ) ; shift 2 ; shift_v=$(( shift_v + 2 )) ;;
-      --width=*|--height=*|--title=*|--image=*|--modal|--no-center|--on-top|--image-on-top)
+      --width=*|--height=*|--title=*|--image=*|--timeout=*|--ok-label=*|--cancel-label=*|--window-icon=*|--icon=*|--mark=*|--button=*|--modal|--no-center|--on-top|--image-on-top|--no-focus|--no-buttons|--undecorated|--inc-buttons|--vertical)
         GUITOOL_USEROPTS_a+=( "${1}" ) ; shift ; shift_v=$(( shift_v + 1 )) ;;
       --*=*)
         [[ "${mode_v}" == "any" ]] || break
@@ -2034,6 +2036,13 @@ guitool_opts_apply(){
         # zenity and dialog have no image-on-top flag: documented no-op
         el_debug "guitool: ${key_v} skipped, not supported in ${GUITOOL_BACKEND}"
         ;;
+      --button:yad)                    add_a+=( --button="${val_v}" ) ;;
+      --no-focus:yad)                  add_a+=( --no-focus ) ;;
+      --no-buttons:yad)                add_a+=( --no-buttons ) ;;
+      --undecorated:yad)               add_a+=( --undecorated ) ;;
+      --inc-buttons:yad)               add_a+=( --inc-buttons ) ;;
+      --vertical:yad)                  add_a+=( --vertical ) ;;
+      --mark:yad)                      add_a+=( --mark="${val_v}" ) ;;
       --ok-label:yad)                  add_a+=( --button="${val_v}:0" ) ;;
       --ok-label:zenity)               add_a+=( --ok-label="${val_v}" ) ;;
       --ok-label:dialog)               add_a+=( --ok-label "${val_v}" ) ;;
@@ -2585,13 +2594,13 @@ guitool(){
 
   # form is a dispatcher for guitool_form
   if [[ "${mode_v}" == "form" ]] ; then
-    guitool_form "${msg_v}" "$@"
+    guitool_form "${GUITOOL_USEROPTS_a[@]}" "${msg_v}" "$@"
     return $?
   fi
 
   # list is a shortcut for a single-selection guitool_list call
   if [[ "${mode_v}" == "list" ]] ; then
-    guitool_list --text "${msg_v}" --mode single "$@"
+    guitool_list "${GUITOOL_USEROPTS_a[@]}" --text "${msg_v}" --mode single "$@"
     return $?
   fi
 

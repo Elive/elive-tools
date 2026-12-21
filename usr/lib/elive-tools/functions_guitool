@@ -1961,7 +1961,7 @@ guitool_opts_parse(){
       --width|--height|--title|--image|--timeout|--ok-label|--cancel-label|--window-icon|--icon|--mark|--button)
         [[ $# -ge 2 ]] || break
         GUITOOL_USEROPTS_a+=( "${1}=${2}" ) ; shift 2 ; shift_v=$(( shift_v + 2 )) ;;
-      --width=*|--height=*|--title=*|--image=*|--timeout=*|--ok-label=*|--cancel-label=*|--window-icon=*|--icon=*|--mark=*|--button=*|--modal|--no-center|--on-top|--image-on-top|--no-focus|--no-buttons|--undecorated|--inc-buttons|--vertical)
+      --width=*|--height=*|--title=*|--image=*|--timeout=*|--ok-label=*|--cancel-label=*|--window-icon=*|--icon=*|--mark=*|--button=*|--modal|--no-center|--on-top|--image-on-top|--no-focus|--no-buttons|--undecorated|--inc-buttons|--vertical|--escape-ok|--no-markup|--wrap)
         GUITOOL_USEROPTS_a+=( "${1}" ) ; shift ; shift_v=$(( shift_v + 1 )) ;;
       --*=*)
         [[ "${mode_v}" == "any" ]] || break
@@ -2040,6 +2040,9 @@ guitool_opts_apply(){
         el_debug "guitool: ${key_v} skipped, not supported in ${GUITOOL_BACKEND}"
         ;;
       --button:yad)                    add_a+=( --button="${val_v}" ) ;;
+      --escape-ok:yad)                 add_a+=( --escape-ok ) ;;
+      --no-markup:yad)                 add_a+=( --no-markup ) ;;
+      --wrap:yad)                      add_a+=( --wrap ) ;;
       --no-focus:yad)                  add_a+=( --no-focus ) ;;
       --no-buttons:yad)                add_a+=( --no-buttons ) ;;
       --undecorated:yad)               add_a+=( --undecorated ) ;;

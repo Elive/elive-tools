@@ -61,7 +61,7 @@ exit_error(){
     if [[ -s "$temp_error" ]] ; then
         guitool error "Error, $( cat "${temp_error}" )"
     else
-        guitool error
+        guitool error "Error"
     fi
 
     exit
@@ -133,7 +133,7 @@ pass_step(){
 
     repeatpass="$( guitool password "$( eval_gettext "Insert it again for confirmation" )" || echo cancel )"
     if [[ "$repeatpass" = "cancel" ]] || [[ -z "$repeatpass" ]] ; then
-        guitool error
+        guitool error "Error"
         exit 1
     fi
 
@@ -641,7 +641,7 @@ user_del(){
     username="$( echo "${userlist[@]}" | tr ' ' '\n' | guitool list "$( eval_gettext "Select the user that you want to remove" )" --column="$( eval_gettext "User" )" || echo cancel )"
 
     if [[ "$username" = "cancel" ]] || [[ -z "$username" ]] ; then
-        guitool error
+        guitool error "Error"
         exit 1
     fi
 
@@ -713,7 +713,7 @@ pass_change(){
 
     username="$( echo "root ${userlist[*]}" | tr ' ' '\n' | guitool list "$( eval_gettext "Select the user to change its password" )" --column="$( eval_gettext "User" )" || echo cancel )"
     if [[ "$username" = "cancel" ]] || [[ -z "$username" ]] ; then
-        guitool error
+        guitool error "Error"
         exit 1
     fi
 

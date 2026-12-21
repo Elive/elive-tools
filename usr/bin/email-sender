@@ -483,7 +483,7 @@ do_configure(){
 
         case "$email_account_type" in
             cancel)
-                guitool error
+                guitool error "Error"
                 exit 1
                 ;;
             other)

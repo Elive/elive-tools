@@ -858,8 +858,15 @@ guitool_message(){
 
   # an explicit --image= before the mode overrides the kind default
   # (otherwise the hardcoded --image below would win: yad keeps the last one)
+  local has_btn_v=0 has_ok_v=0 has_cancel_v=0
   for opt_v in "${GUITOOL_USEROPTS_a[@]:-}"; do
-    [[ "${opt_v}" == --image=* ]] && image_v="${opt_v#--image=}"
+    case "${opt_v}" in
+      --image=*)        image_v="${opt_v#--image=}" ;;
+      --button=*)       has_btn_v=1 ;;
+      --no-buttons)     has_btn_v=1 ;;
+      --ok-label=*)     has_ok_v=1 ;;
+      --cancel-label=*) has_cancel_v=1 ;;
+    esac
   done
 
   case "${GUITOOL_BACKEND}" in
@@ -872,10 +879,16 @@ guitool_message(){
         [[ -n "${tmp_f}" ]] && rm -f "${tmp_f}"
         case "${rc_v}" in 0) return 0 ;; 1) return 1 ;; *) return 2 ;; esac
       fi
-      [[ -n "${left_v}" ]] && btn_a=( --button="${left_v}:1" )
-      guitool_run "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --image="${image_v}" --text="${text_v}" "${btn_a[@]}" --button="${right_v}:0" "${exp_a[@]}"
+      if (( ! has_btn_v )) ; then
+        [[ -n "${left_v}" && ${has_cancel_v} -eq 0 ]] && btn_a+=( --button="${left_v}:1" )
+        [[ ${has_ok_v} -eq 0 ]] && btn_a+=( --button="${right_v}:0" )
+      fi
+      guitool_run "${GUITOOL_CMD_a[@]}" "${GUITOOL_SIZE_a[@]}" --image="${image_v}" --text="${text_v}" "${btn_a[@]}" "${exp_a[@]}"
       rc_v=$?
       [[ -n "${tmp_f}" ]] && rm -f "${tmp_f}"
+      if (( has_btn_v )) ; then
+        return "${rc_v}"
+      fi
       case "${rc_v}" in 0) return 0 ;; 1) return 1 ;; *) return 2 ;; esac
       ;;
     zenity)
@@ -1995,6 +2008,11 @@ guitool_opts_apply(){
     return 0
   fi
 
+  local has_btn_v=0
+  for opt_v in "${@}" ; do
+    [[ "${opt_v}" == --button=* ]] && has_btn_v=1
+  done
+
   for opt_v in "${@}" ; do
     [[ "${opt_v}" != --* ]] && continue
     key_v="${opt_v%%=*}"
@@ -2049,10 +2067,10 @@ guitool_opts_apply(){
       --inc-buttons:yad)               add_a+=( --inc-buttons ) ;;
       --vertical:yad)                  add_a+=( --vertical ) ;;
       --mark:yad)                      add_a+=( --mark="${val_v}" ) ;;
-      --ok-label:yad)                  add_a+=( --button="${val_v}:0" ) ;;
+      --ok-label:yad)                  (( ! has_btn_v )) && add_a+=( --button="${val_v}:0" ) ;;
       --ok-label:zenity)               add_a+=( --ok-label="${val_v}" ) ;;
       --ok-label:dialog)               add_a+=( --ok-label "${val_v}" ) ;;
-      --cancel-label:yad)              add_a+=( --button="${val_v}:1" ) ;;
+      --cancel-label:yad)              (( ! has_btn_v )) && add_a+=( --button="${val_v}:1" ) ;;
       --cancel-label:zenity)           add_a+=( --cancel-label="${val_v}" ) ;;
       --cancel-label:dialog)           add_a+=( --cancel-label "${val_v}" ) ;;
       --modal:zenity)                  add_a+=( --modal ) ;;
@@ -2313,8 +2331,18 @@ guitool_dialog(){
       file_v="${1}"
       if [[ "${mode_v}" != "textfile" ]]; then
         tmp_f="$(mktemp)" || return 1
-        printf '%s\n' "${1}" >"${tmp_f}"
+        if [[ -n "${1}" ]]; then
+          printf '%s\n' "${1}" >"${tmp_f}"
+        elif [[ -n "${msg_v}" ]]; then
+          printf '%s\n' "${msg_v}" >"${tmp_f}"
+        elif [[ ! -t 0 ]]; then
+          cat >"${tmp_f}"
+        else
+          : >"${tmp_f}"
+        fi
         file_v="${tmp_f}"
+      elif [[ -z "${file_v}" && -n "${msg_v}" ]]; then
+        file_v="${msg_v}"
       fi
       if [[ ! -r "${file_v}" ]]; then
         el_error "guitool: cannot read '${file_v}'"
@@ -2625,11 +2653,15 @@ guitool(){
     guitool_message "${kind_v}" "${msg_v}" "${left_v}" "${right_v}" "${third_v}" "${details_v}" "${positive_v}"
     rc_v=$?
     # message returns 0 right / 1 left / 2 closed; zenity cannot tell Esc from the left button
+    local has_custom_btn_v=0
+    for _opt_v in "${GUITOOL_USEROPTS_a[@]:-}"; do
+      [[ "${_opt_v}" == --button=* ]] && has_custom_btn_v=1
+    done
     case "${positive_v}" in
       right) [[ ${rc_v} -eq 0 ]] && rc_v=0 || rc_v=1 ;;
       left)  [[ ${rc_v} -eq 1 ]] && rc_v=0 || rc_v=1 ;;
       three) : ;;   # question3: keep 0 = 1st, 1 = 2nd, 2 = cancel as returned
-      *)     rc_v=0 ;;
+      *)     (( has_custom_btn_v )) || rc_v=0 ;;
     esac
     [[ "${mode_v}" == "rebootwanted" && ${rc_v} -eq 0 ]] && norestore_v=1
   else

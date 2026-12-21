@@ -77,7 +77,7 @@ main(){
         default_name="${default_name} (+ extras)"
     fi
 
-    name="$( guitool entry "$(eval_gettext "Enter the name for the destination path. This will be the name of the file or directory for the shared torrent.")" --entry-text="$default_name" )"
+    name="$( guitool entry "$(eval_gettext "Enter the name for the destination path. This will be the name of the file or directory for the shared torrent.")" "$default_name" )"
 
     if [[ -z "$name" ]] ; then
         gui_error "$(eval_gettext "The name for the torrent cannot be empty.")"

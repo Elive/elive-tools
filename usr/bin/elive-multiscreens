@@ -154,7 +154,7 @@ module_ecomorph_unload(){
                     el_error "ecomorph module was unloaded but stills here"
                 fi
 
-                timeout 40 guitool info "$( eval_gettext "The module Ecomorph has been deactivated because it doesn't work well with multiple screens. If you want to help getting this feature to work, we have the source code on Github at:" ) github.com/elive"
+                guitool --timeout=40 info "$( eval_gettext "The module Ecomorph has been deactivated because it doesn't work well with multiple screens. If you want to help getting this feature to work, we have the source code on Github at:" ) github.com/elive"
             fi
 
         else
@@ -212,7 +212,7 @@ configure_multiscreens(){
 
     if ((is_mode_previous_desktop)) ; then
         # big explaination too
-        timeout 120 guitool info "$( eval_gettext "IMPORTANT: You're just before the window manager starts, so you won't see window buttons or other features yet, which can be confusing, FOLLOW these instructions CAREFULLY: Set up your screens the way you want, click apply to test it by moving your mouse around, then save your configuration (this is important), and finally exit the application through the menu or by pressing CTRL+Q." )"
+        guitool --timeout=120 info "$( eval_gettext "IMPORTANT: You're just before the window manager starts, so you won't see window buttons or other features yet, which can be confusing, FOLLOW these instructions CAREFULLY: Set up your screens the way you want, click apply to test it by moving your mouse around, then save your configuration (this is important), and finally exit the application through the menu or by pressing CTRL+Q." )"
     fi
 
     # e16
@@ -243,7 +243,7 @@ configure_multiscreens(){
 
     # check and fix
     if [[ -z "$conf" ]] ; then
-        if timeout 180 guitool question "$( eval_gettext "You don't have any saved settings, so Elive can't load your screen configurations, do you want to try again? You need to choose the 'Save As' option." )" ; then
+        if guitool --timeout=180 question "$( eval_gettext "You don't have any saved settings, so Elive can't load your screen configurations, do you want to try again? You need to choose the 'Save As' option." )" ; then
 
             # configure
             arandr
@@ -347,18 +347,18 @@ configure_multiscreens(){
         )
 
         if [[ -n "$E_START" ]] ; then
-            timeout 40 guitool info "$( eval_gettext "Note: There is a unique feature in Elive that doesn't let you move a window out of the limits of your screen, when working with multiple screens it may be better to disable this feature. You can find this option in Settings -> Windows -> Window display -> Screen Limits" )"
+            guitool --timeout=40 info "$( eval_gettext "Note: There is a unique feature in Elive that doesn't let you move a window out of the limits of your screen, when working with multiple screens it may be better to disable this feature. You can find this option in Settings -> Windows -> Window display -> Screen Limits" )"
         fi
 
         sleep 1
 
-        if timeout 25 guitool question "$( eval_gettext "Do you want to save this configuration for use when starting your graphical system?" )" ; then
+        if guitool --timeout=25 question "$( eval_gettext "Do you want to save this configuration for use when starting your graphical system?" )" ; then
 
             conf_multiscreens_last_autoload_wanted="yes"
             el_debug "user wanted to save permanently this configuration"
 
             if ((is_mode_configure)) ; then
-                timeout 90 guitool info "$( eval_gettext "Note: if the desktop doesn't behave as expected, try to restart to a new desktop configuration" )"
+                guitool --timeout=90 info "$( eval_gettext "Note: if the desktop doesn't behave as expected, try to restart to a new desktop configuration" )"
             fi
         else
             conf_multiscreens_last_autoload_wanted="no"
@@ -475,7 +475,7 @@ load_multiscreens_configuration(){
             if ((is_mode_delayed)) ; then
                 sleep 5
             fi
-            if timeout 120 guitool question "$( eval_gettext "You have a new screen configuration. Would you like to load it?" )" ; then
+            if guitool --timeout=120 question "$( eval_gettext "You have a new screen configuration. Would you like to load it?" )" ; then
 
                 # check and set primary screen {{{
                 if ! grep -qs " --primary" "$file" ; then
@@ -531,7 +531,7 @@ load_multiscreens_configuration(){
                 )
 
                 # ask for confirmation
-                if timeout 180 guitool question "$( eval_gettext "Move your mouse across the screens to verify their positions. Would you like this setup to load every time you start Elive?" )" ; then
+                if guitool --timeout=180 question "$( eval_gettext "Move your mouse across the screens to verify their positions. Would you like this setup to load every time you start Elive?" )" ; then
                     el_debug "user wants to re-use the conf"
                     conf_multiscreens_last_autoload_wanted="yes"
                 else
@@ -566,7 +566,7 @@ load_multiscreens_configuration(){
                     sleep 15
                 fi
 
-                if timeout 30 guitool question "$( eval_gettext "You have multiple screens connected, do you want to automatically configure them?" )" ; then
+                if guitool --timeout=30 question "$( eval_gettext "You have multiple screens connected, do you want to automatically configure them?" )" ; then
 
                     # configure
                     configure_multiscreens
@@ -605,7 +605,7 @@ load_multiscreens_configuration(){
                     #( . "$file" )
 
                     ## done
-                    #timeout 60 guitool info "$( eval_gettext "Perfect, Elive will use this configuration from now when your desktop starts, if you want to stop loading it just delete the configurations from their directory:" )"
+                    #guitool --timeout=60 info "$( eval_gettext "Perfect, Elive will use this configuration from now when your desktop starts, if you want to stop loading it just delete the configurations from their directory:" )"
 
                     #conf_multiscreens_last="$conf"
                     #el_config_save "conf_multiscreens_last"

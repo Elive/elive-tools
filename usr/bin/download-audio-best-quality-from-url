@@ -113,7 +113,7 @@ main(){
     else
         el_notify normal dialog-error '${message_failed}' '${message_failed_where}'
 
-        if guitool question --cancel-label="${message_delete}" --ok-label="${message_keep}" --text="${message_what_to_do}" ; then
+        if guitool --cancel-label="${message_delete}" --ok-label="${message_keep}" question "${message_what_to_do}" ; then
             thunar '${download_dir}/tmp-$$'
         else
             rm -rf \"${download_dir}/tmp-$$\"

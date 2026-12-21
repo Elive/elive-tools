@@ -479,7 +479,7 @@ do_configure(){
         local message_email_service
         message_email_service="$( printf "$( eval_gettext "Which email provider you want to use?" )" "" )"
 
-        email_account_type="$( echo -e "Gmail\nSMTP\nDreamhost\nother" | $guitool --list --column="Provider" --text="$message_email_service" || echo cancel )"
+        email_account_type="$( echo -e "Gmail\nSMTP\nDreamhost\nother" | guitool list "$message_email_service" --column="Provider" || echo cancel )"
 
         case "$email_account_type" in
             cancel)

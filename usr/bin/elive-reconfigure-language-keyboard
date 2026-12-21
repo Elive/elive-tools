@@ -91,12 +91,12 @@ main(){
 
     # mode basic or advanced {{{
     #if guitool question "Do you want to use the basic and easier interface instead of the advanced and complete one?" ; then
-    $yad --on-top --image="gtk-dialog-question" --text="$( eval_gettext "Do you want to use the basic and simpler interface instead of the advanced and complete one? With the Advanced mode you have more options." )" --button=gtk-quit:0 --button="Advanced!gtk-no:2" --button="Basic!gtk-yes:1"
+    guitool --on-top --image="gtk-dialog-question" question3 "$( eval_gettext "Do you want to use the basic and simpler interface instead of the advanced and complete one? With the Advanced mode you have more options." )" "$( eval_gettext "Basic" )" "$( eval_gettext "Advanced" )" "$( eval_gettext "Quit" )"
     case "$?" in
-        1)
+        0)
             is_basic_mode=1
             ;;
-        2)
+        1)
             unset is_basic_mode
             ;;
         *)
@@ -120,7 +120,7 @@ main(){
     language="${language%%.*}"
 
     if ((is_basic_mode)) ; then
-        result="$( { echo "Other" ; echo "${language}" ; cat /etc/locale.gen | grep -vE "(^#|@)" | grep -F " UTF-8" | awk '{print $1}' | sed -E -e 's|\.UTF-8.*$||g' -e 's|UTF-8.*$||g' -e 's|^\s+||g' ; } | sort -u | psort -- -p "Other" -p "_${language##*_}$" -p "^${language%%_*}_" | zenity --width=180 --height=380 --list --text="Select your LANGUAGE.\nYour actual one is '${language}'" --column="language__COUNTRY" 2>/dev/null || echo cancel )"
+        result="$( { echo "Other" ; echo "${language}" ; cat /etc/locale.gen | grep -vE "(^#|@)" | grep -F " UTF-8" | awk '{print $1}' | sed -E -e 's|\.UTF-8.*$||g' -e 's|UTF-8.*$||g' -e 's|^\s+||g' ; } | sort -u | psort -- -p "Other" -p "_${language##*_}$" -p "^${language%%_*}_" | guitool --width=180 --height=380 list "Select your LANGUAGE.\nYour actual one is '${language}'" --column="language__COUNTRY" 2>/dev/null || echo cancel )"
 
         # [[ "$result" = "cancel" ]] && exit  # do not exit on first dialog because the tool will not exit cleanly, languages will be not configured correctly
         if [[ "$result" = "cancel" ]] ; then
@@ -205,7 +205,7 @@ EOF
 
 
     if ((is_basic_mode)) ; then
-        result="$( { sed '/^! layout$/,/^ *$/!d;//d' "/usr/share/X11/xkb/rules/base.lst" | sed -E -e 's|^\s+||g' | sort -u | awk '{code = $1 ; $1 = "" ; print code"\n"$0}' | sed -e 's|^\s*||g'   ; echo -e "Other\nConfigure" ; } | zenity --width=340 --height=380 --list --text="Change your keyboard? Actual is '${kbmap}'" --column="Code" --column="Layout"  2>/dev/null || echo "cancel" )"
+        result="$( { sed '/^! layout$/,/^ *$/!d;//d' "/usr/share/X11/xkb/rules/base.lst" | sed -E -e 's|^\s+||g' | sort -u | awk '{code = $1 ; $1 = "" ; print code"\n"$0}' | sed -e 's|^\s*||g'   ; echo -e "Other\nConfigure" ; } | guitool --width=340 --height=380 list "Change your keyboard? Actual is '${kbmap}'" --column="Code" --column="Layout" 2>/dev/null || echo "cancel" )"
         # always set the keyboard to default when when we "validate" without selection:
         [[ -z "$result" ]] && [[ -n "$kbmap" ]] && result="$kbmap"
 
@@ -216,7 +216,7 @@ EOF
                 result="$( echo "$result" | awk '{print $1}' )"
 
                 # select a variant keyboard if needed
-                XKBVARIANT="$( { echo -e "Normal\nNormal defaults for '$result'" ; sed '/^! variant$/,/^ *$/!d;//d' "/usr/share/X11/xkb/rules/base.lst" | awk -v lang="$result" '{if ($2 == lang":") print $0}' | sed -E -e 's|^\s+||g' | sort -u | awk '{$2 = "" ; code = $1 ; $1 = "" ; print code"\n"$0}' | sed -e 's|^  ||g' ; echo -e "Other\n$(eval_gettext "Other (keyboard variants by country and other configurations)")" ; } | zenity --width=440 --height=380 --list --text="Select your variant for '${result}', or just Cancel" --column="Variant" --column="Description" 2>/dev/null )"
+                XKBVARIANT="$( { echo -e "Normal\nNormal defaults for '$result'" ; sed '/^! variant$/,/^ *$/!d;//d' "/usr/share/X11/xkb/rules/base.lst" | awk -v lang="$result" '{if ($2 == lang":") print $0}' | sed -E -e 's|^\s+||g' | sort -u | awk '{$2 = "" ; code = $1 ; $1 = "" ; print code"\n"$0}' | sed -e 's|^  ||g' ; echo -e "Other\n$(eval_gettext "Other (keyboard variants by country and other configurations)")" ; } | guitool --width=440 --height=380 list "Select your variant for '${result}', or just Cancel" --column="Variant" --column="Description" 2>/dev/null )"
                 XKBVARIANT="$( echo "$XKBVARIANT" | awk '{print $1}' )"
 
                 if [[ "$XKBVARIANT" = "Other" ]] ; then

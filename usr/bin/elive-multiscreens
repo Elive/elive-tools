@@ -60,11 +60,11 @@ usage(){
 }
 
 # wrapper to avoid GUI's when not wanted (blocks e16)
-guitool(){
+ms_guitool(){
     if ((is_mode_auto)) ; then
         el_warning "trying to use a GUI widget while in mode_auto, ignoring it, fix required in '${FUNCNAME[1]}' for lines '${BASH_LINENO[*]}'"
     else
-        zenity --window-icon=/usr/share/icons/gnome/256x256/apps/logo-elive.png "$@"
+        guitool "$@"
     fi
 }
 
@@ -302,7 +302,7 @@ configure_multiscreens(){
                         break
                     fi
                     # TODO: include more info in the selector about the screens, like their resolution and size dimensions
-                    primary="$( screens_connected_names_menu_gen | $guitool --list --text="$( eval_gettext "Select your primary screen" )" --column="Identifier" --column="Resolution" || echo cancel )"
+                    primary="$( screens_connected_names_menu_gen | ms_guitool list "$( eval_gettext "Select your primary screen" )" --column="Identifier" --column="Resolution" || echo cancel )"
                 fi
             done
         fi
@@ -500,7 +500,7 @@ load_multiscreens_configuration(){
                             if [[ "$screens_connected_number" = 1 ]] ; then
                                 primary="$( echo $screens_connected_names )"
                             else
-                                primary="$( screens_connected_names_menu_gen | $guitool --list --text="$( eval_gettext "Select your primary screen" )" --column="Identifier" --column="Resolution" || echo cancel )"
+                                primary="$( screens_connected_names_menu_gen | ms_guitool list "$( eval_gettext "Select your primary screen" )" --column="Identifier" --column="Resolution" || echo cancel )"
                             fi
                         fi
                     done

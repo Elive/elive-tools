@@ -41,11 +41,10 @@ main(){
 
 
 
-            el_debug "showing design selection dialog using $guitool"
+            el_debug "showing design selection dialog using guitool"
             # select a design
-            result="$( $guitool --list \
-                --title="${message_title}" \
-                --text="${message_message}" \
+            result="$( guitool --width=600 --height=280 --title="${message_title}" list \
+                "${message_message}" \
                 --column="option" \
                 --hide-column=1 \
                 --column="Design" \
@@ -57,8 +56,7 @@ main(){
                 "${message_design_elm_default} + ${message_color_palette} Mauve-Sunset" \
                 "4" \
                 "${message_elm_elive_light} ${message_elm_elive_light_unfinished} + ${message_color_palette} Light" \
-                --height=280 \
-                --width=600 || echo cancel )"
+                || echo cancel )"
 
             el_debug "design selection result: $result"
             case "$result" in

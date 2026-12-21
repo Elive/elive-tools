@@ -205,7 +205,7 @@ select_card_multiple(){
         el_debug "only one card found: $selection | switching to auto mode"
         is_auto_mode=1
     else
-        selection="$( $guitool --list --width=400 --height=240 --column="$( eval_gettext "Identifier" )" --column="$( eval_gettext "Description" )" --text="$( eval_gettext "Select the desired audio card that you want to use as default" )" "${menu[@]}" || echo cancel )"
+        selection="$( guitool --width=400 --height=240 list "$( eval_gettext "Select the desired audio card that you want to use as default" )" --column="$( eval_gettext "Identifier" )" --column="$( eval_gettext "Description" )" "${menu[@]}" || echo cancel )"
         el_debug "User selected audio card: $selection"
     fi
 
@@ -228,7 +228,6 @@ main(){
     esac
     el_debug "audio backend state: subsystem=${audio_subsystem}, is_pipewire=${is_pipewire:-0}, is_pulseaudio=${is_pulseaudio:-0}, is_alsa=${is_alsa:-0}, is_audio_daemon_running=${is_audio_daemon_running:-0}"
 
-    guitool="/usr/bin/zenity --window-icon=/usr/share/icons/gnome/256x256/apps/logo-elive.png"
     list_cards="$(cat "$asound_cards" | grep "^.*[[:digit:]].*\[.*\]:" | grep -v "at 0x.*irq" | sed -e 's|\]:.*$|\]|g' )"
 
     if grep -qsE "\[(USB|DAC)\s*]" "$asound_cards" ; then

@@ -50,7 +50,6 @@ if [ -z "$USERS_GID" ]; then
 fi
 
 
-guitool="/usr/bin/zenity --window-icon=/usr/share/icons/gnome/256x256/apps/logo-elive.png"
 temp_error="/tmp/$(basename $0)-${USER}-$$"
 
 el_dependencies_check "zenity|yad|chpasswd|debconf-get-selections|grep|groupadd|elive-skel|chown|su|${ADDUSER}|useradd|${USERDEL}"
@@ -372,19 +371,18 @@ user_add(){
         want_sudo_apt="FALSE"
     fi
 
-    result="$( yad \
-        --title "$( eval_gettext "New user" )" --center --form \
-        --field="$( eval_gettext "Configure a new user" ):LBL" "" \
-        --field=":LBL" "" \
-        --field="$( eval_gettext "Username (no spaces, short)" )" "$username" \
-        --field="$( eval_gettext "User's real name" )" "$username_real" \
-        --field="$( eval_gettext "Email (for Gravatar)" )" "$user_email" \
-        --field="$( eval_gettext "Password to use" ):H" "$password" \
-        --field="$( eval_gettext "Password confirmation" ):H" "$password" \
-        --field="$( eval_gettext "Auto-login to desktop" ):CHK" "$want_autologin" \
-        --field="$( eval_gettext "Privileges to install packages" ):CHK" "$want_sudo_apt" \
-        --field="$( eval_gettext "Grant admin (sudo) privileges (recommended)" ):CHK" "$want_sudo" \
-        --field="$( eval_gettext "Grant admin, and never request the password (not recommended)" ):CHK" "FALSE" \
+    result="$( guitool --title="$( eval_gettext "New user" )" form "" \
+        "label|$( eval_gettext "Configure a new user" )|" \
+        "label||" \
+        "entry|$( eval_gettext "Username (no spaces, short)" )|${username}" \
+        "entry|$( eval_gettext "User's real name" )|${username_real}" \
+        "entry|$( eval_gettext "Email (for Gravatar)" )|${user_email}" \
+        "password|$( eval_gettext "Password to use" )|${password}" \
+        "password|$( eval_gettext "Password confirmation" )|${password}" \
+        "check|$( eval_gettext "Auto-login to desktop" )|${want_autologin}" \
+        "check|$( eval_gettext "Privileges to install packages" )|${want_sudo_apt}" \
+        "check|$( eval_gettext "Grant admin (sudo) privileges (recommended)" )|${want_sudo}" \
+        "check|$( eval_gettext "Grant admin, and never request the password (not recommended)" )|FALSE" \
         || echo cancel )"
 
     if [[ "$result" = "cancel" ]] || [[ -z "$result" ]] ; then
@@ -640,7 +638,7 @@ user_del(){
     done 3<<< "$( cat "/etc/passwd" )"
 
 
-    username="$( echo "${userlist[@]}" | tr ' ' '\n' | $guitool --list --column="$( eval_gettext "User" )" --text="$( eval_gettext "Select the user that you want to remove" )" || echo cancel )"
+    username="$( echo "${userlist[@]}" | tr ' ' '\n' | guitool list "$( eval_gettext "Select the user that you want to remove" )" --column="$( eval_gettext "User" )" || echo cancel )"
 
     if [[ "$username" = "cancel" ]] || [[ -z "$username" ]] ; then
         guitool error
@@ -713,7 +711,7 @@ pass_change(){
     done 3<<< "$( cat "/etc/passwd" )"
 
 
-    username="$( echo "root ${userlist[*]}" | tr ' ' '\n' | $guitool --list --column="$( eval_gettext "User" )" --text="$( eval_gettext "Select the user to change its password" )" || echo cancel )"
+    username="$( echo "root ${userlist[*]}" | tr ' ' '\n' | guitool list "$( eval_gettext "Select the user to change its password" )" --column="$( eval_gettext "User" )" || echo cancel )"
     if [[ "$username" = "cancel" ]] || [[ -z "$username" ]] ; then
         guitool error
         exit 1
@@ -756,7 +754,7 @@ autologin_conf(){
 
 
     if [[ -z "$username" ]] ; then
-        username="$( { echo "$message_disable_autologin" ; echo "${userlist[@]}" | tr ' ' '\n' ; } | $guitool --list --column="$( eval_gettext "User" )" --text="$( eval_gettext "Select the user that you want to log in with automatically." )" || echo cancel )"
+        username="$( { echo "$message_disable_autologin" ; echo "${userlist[@]}" | tr ' ' '\n' ; } | guitool list "$( eval_gettext "Select the user that you want to log in with automatically." )" --column="$( eval_gettext "User" )" || echo cancel )"
     fi
 
     # note: instead of check for a translated "disable", just check if the user exists (which stills valid)
@@ -843,7 +841,7 @@ main(){
 
 
     if [[ -z "$selection" ]] ;then
-        selection="$( $guitool --width=400 --height=280 --list --text="$( eval_gettext "Select an option" )" --column='' --column="$( eval_gettext "Option" )" '1' "$( eval_gettext "Add a new user" )" '2' "$( eval_gettext "Delete a user" )" '3' "$( eval_gettext "Change the password of a user" )" '4' "$( eval_gettext "Automated login configuration" )" || echo cancel )"
+        selection="$( guitool --width=400 --height=280 list "$( eval_gettext "Select an option" )" --column='' --column="$( eval_gettext "Option" )" '1' "$( eval_gettext "Add a new user" )" '2' "$( eval_gettext "Delete a user" )" '3' "$( eval_gettext "Change the password of a user" )" '4' "$( eval_gettext "Automated login configuration" )" || echo cancel )"
     fi
 
     case "$selection" in

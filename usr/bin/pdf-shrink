@@ -37,7 +37,7 @@ shrink(){
       -dMonoImageDownsampleType=/Bicubic    \
       -dMonoImageResolution=$quality      \
       -sOutputFile="$dir"         \
-      "$file" || { zenity --error ; exit 1 ; }
+      "$file" || { guitool error "Error shrinking PDF: ${file}" ; exit 1 ; }
 }
 
 check_smaller(){
@@ -95,7 +95,6 @@ main(){
     PROGRESS=0
     NUMBER_OF_FILES="$#"
 
-    guitool=zenity
     tempdir="/tmp/.${USER}-audio-converter-$$"
 
 
@@ -219,7 +218,7 @@ main(){
         fi
 
     done
-    ) | $guitool  --progress --pulsate --title "$( eval_gettext "Converting documents, be patient..." )" --percentage=0 --auto-close --auto-kill
+    ) | guitool --title="$( eval_gettext "Converting documents, be patient..." )" progress "" pulsate autokill
 
 
     rm -rf "${tempdir}"

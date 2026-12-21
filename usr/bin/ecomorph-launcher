@@ -455,8 +455,8 @@ main(){
             message_warn_user="$( printf "$( eval_gettext "Note: If your desktop feels slower or shows any strange behavior, simply disable the Ecomorph module. You can also change the type of effects in the Ecomorph preferences." )" "" )"
 
             if [[ -s "$HOME/.ecomp/ecomp.cfg.normal" ]] && [[ -s "$HOME/.ecomp/ecomp.cfg.full" ]] ; then
-                answer="$( zenity --width=580 --height=240 --list \
-                    --text="$( eval_gettext "Select a profile for the visual effects" )\n\n${message_warn_user}" \
+                answer="$( guitool --width=580 --height=240 list \
+                    "$( eval_gettext "Select a profile for the visual effects" )\n\n${message_warn_user}" \
                     --column="$( eval_gettext "Type" )" --column="$( eval_gettext "Description" )" \
                     "normal" "$( eval_gettext "Default option, with simple effects, perfect for daily work" )" \
                     "full" "$( eval_gettext "Lots of random visual effects, perfect for demonstrations" )" \

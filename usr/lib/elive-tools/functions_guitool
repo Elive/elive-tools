@@ -2594,7 +2594,11 @@ guitool(){
 
   # form is a dispatcher for guitool_form
   if [[ "${mode_v}" == "form" ]] ; then
-    guitool_form "${GUITOOL_USEROPTS_a[@]}" "${msg_v}" "$@"
+    if [[ -n "${msg_v}" ]] ; then
+      guitool_form "${GUITOOL_USEROPTS_a[@]}" "${msg_v}" "$@"
+    else
+      guitool_form "${GUITOOL_USEROPTS_a[@]}" "$@"
+    fi
     return $?
   fi
 

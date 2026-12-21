@@ -65,7 +65,7 @@ main(){
     menu+=("$( eval_gettext "Report an issue to Elive" )")
 
 
-    answer="$( timeout 1200 zenity --list --width=300 --height=280 --text="" --column="" --column="$( eval_gettext "Option" )" "${menu[@]}" --print-column=1 --hide-column=1 || echo cancel )"
+    answer="$( guitool --width=300 --height=280 --timeout=1200 list "" --column="" --column="$( eval_gettext "Option" )" --print-column=1 --hide-column=1 "${menu[@]}" || echo cancel )"
 
     case "$answer" in
         "lock")

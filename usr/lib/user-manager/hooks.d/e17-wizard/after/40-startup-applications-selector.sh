@@ -385,7 +385,7 @@ main(){
         #timeout 1 zenity --info 2>/dev/null || true
         # interactive mode, default
         # include a timeout to make sure that if is not displayed, is closed
-        answer="$( timeout 1200 zenity --list --checklist --height=580 --width=630 --text="$message_gui"  --column="" --column="" --column="$( eval_gettext "Name" )" --column="$( eval_gettext "Comment" )" "${menu[@]}" --print-column=2 --hide-column=2 || echo cancel )"
+        answer="$( guitool_list --width=630 --height=580 --timeout=1200 --mode checklist --text "$message_gui" --column="" --column="" --column="$( eval_gettext "Name" )" --column="$( eval_gettext "Comment" )" --print-column=2 --hide-column=2 -- "${menu[@]}" || echo cancel )"
 
         # use defaults if failed or canceled
         if [[ -z "$answer" ]] || [[ "$answer" = "cancel" ]] ; then
@@ -600,7 +600,7 @@ EOF
             if ((is_thanatests)) ; then
                 result="compositor|conky|cairo-dock"
             else
-                result="$( zenity --width="540" --height="290" --list --checklist --text="${message_1}  ~/.e16/startup-applications.list\n" --column="$message_2" --column="command" --column="$message_3" --hide-column=2 "${menu[@]}"  || echo cancel )"
+                result="$( guitool_list --width=540 --height=290 --mode checklist --text "${message_1}  ~/.e16/startup-applications.list\n" --column="$message_2" --column="command" --column="$message_3" --hide-column=2 -- "${menu[@]}" || echo cancel )"
             fi
         fi
 
@@ -732,15 +732,14 @@ EOF
         fi
 
         # show generic menu for all the versions:
-        result="$( yad --width=400 --center --title="Elive Intro" \
-            --form \
-            --image=utilities-terminal --image-on-top --text="$message_desc" \
-            --field="$( eval_gettext "1-minute instructions" ):chk" TRUE \
-            --field="$( eval_gettext "Play a selection of the best RetroWave music" ):chk" $play_music \
-            --field="$( eval_gettext "Mode" ):CB" "Play in a window!""Play in YouTube!""Radio SynthWave" \
-            --field="$( eval_gettext "Show me the Elive hotkeys" ):chk" $_chk_hotkeys \
-            --field="$( eval_gettext "Open the Elive forum." ):chk" FALSE \
-            --button="gtk-ok" || true )"
+        result="$( guitool --width=400 --title="Elive Intro" --image=utilities-terminal --image-on-top --button="gtk-ok" form \
+            "$message_desc" \
+            "check|$( eval_gettext "1-minute instructions" )|TRUE" \
+            "check|$( eval_gettext "Play a selection of the best RetroWave music" )|${play_music}" \
+            "combo|$( eval_gettext "Mode" )|Play in a window!Play in YouTube!Radio SynthWave" \
+            "check|$( eval_gettext "Show me the Elive hotkeys" )|${_chk_hotkeys}" \
+            "check|$( eval_gettext "Open the Elive forum." )|FALSE" \
+            || true )"
         #ret="$?"
 
             #--field="Candies::lbl" \

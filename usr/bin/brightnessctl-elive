@@ -115,7 +115,7 @@ main(){
     fi
 
     if [[ -n "$EROOT" ]] ; then
-        ( yad --no-focus --no-buttons --undecorated --text="<b>Brightness $(brightnessctl -m i | awk -F',' '{print $4}')</b>" --center --timeout=1 --image=display-brightness & )
+        guitool --no-focus --image=display-brightness splash "<b>Brightness $(brightnessctl -m i | awk -F',' '{print $4}')</b>" 1
     fi
 }
 

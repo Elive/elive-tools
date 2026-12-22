@@ -111,16 +111,14 @@ if [[ -n "${DISPLAY}" ]] ; then
     GUITOOL_BACKEND="${GUITOOL_BACKEND:-${guitool:-yad}}"
 elif [[ -n "${TERM}" ]] ; then
     # without access to the graphical system use the basic TUI frontend:
-    # gum, falling back to dialog when gum is not installed (error if none)
+    # gum, falling back to dialog when gum is not installed (auto-install happens on use)
     if ! (( ${is_interactive:-0} )) ; then
         el_warning "we are not in an interactive terminal? $0"
     fi
     if command -v gum >/dev/null 2>&1; then
         GUITOOL_BACKEND="${GUITOOL_BACKEND:-${guitool:-gum}}"
-    elif command -v dialog >/dev/null 2>&1; then
-        GUITOOL_BACKEND="${GUITOOL_BACKEND:-${guitool:-dialog}}"
     else
-        el_error "guitool: neither gum nor dialog is available in the terminal"
+        GUITOOL_BACKEND="${GUITOOL_BACKEND:-${guitool:-dialog}}"
     fi
 fi
 
@@ -374,6 +372,49 @@ NOTES FOR AGENTS
 EOF
   guitool_widgets
   return 0
+}
+
+# Remove any previously cached probe result for a tool (e.g. after installing it)
+guitool_probe_reset(){
+  local key_v="${1##*/}"
+  eval "unset _GUITOOL_PROBE_${key_v}"
+}
+
+#===  FUNCTION  ================================================================
+#          NAME:  guitool_ensure_dep
+#   DESCRIPTION:  Ensures yad (GUI) or dialog (console/terminal) is installed via el_dependencies_check/install
+#    PARAMETERS:  $1 = tool name ("yad" or "dialog")
+#       RETURNS:  0 if available/installed, 1 otherwise
+#===============================================================================
+guitool_ensure_dep(){
+  local tool_v="${1}"
+  case "${tool_v}" in
+    yad)
+      # Only install yad when we have a reachable display and no interactive terminal fallback
+      if guitool_display_check && ! ( (( ${is_terminal:-0} )) && (( ${is_interactive:-0} )) ) ; then
+        if ! el_dependencies_check "yad" >/dev/null 2>&1 ; then
+          el_warning "guitool: 'yad' is not installed and no interactive terminal fallback is available; installing 'yad'"
+          el_dependencies_install "yad" || return 1
+          guitool_probe_reset "yad"
+          el_dependencies_check "yad" >/dev/null 2>&1 || return 1
+        fi
+        return 0
+      fi
+      ;;
+    dialog)
+      # Install dialog when we are in a terminal/console and it is not installed
+      if [[ -t 0 || -t 1 || -t 2 ]] || (( ${is_terminal:-0} )) || (( ${is_console:-0} )) ; then
+        if ! el_dependencies_check "dialog" >/dev/null 2>&1 ; then
+          el_warning "guitool: 'dialog' is not installed; installing 'dialog'"
+          el_dependencies_install "dialog" || return 1
+          guitool_probe_reset "dialog"
+          el_dependencies_check "dialog" >/dev/null 2>&1 || return 1
+        fi
+        return 0
+      fi
+      ;;
+  esac
+  return 1
 }
 
 #===  FUNCTION  ================================================================
@@ -674,18 +715,26 @@ guitool_prepare(){
     pick_v="${_GUITOOL_RESOLVED_BACKEND}"
   fi
 
-  if [[ -z "${pick_v}" && " ${support_v} " == *" ${backend_v} "* ]] && guitool_probe "${bin_v}"; then
-    # use the requested tool only if its environment is really usable
-    # (dry-run never executes the tool, so no display/tty validation is done)
-    if [[ "${GUITOOL_DRY_RUN:-0}" == "1" ]] ; then
-      pick_v="${bin_v}"
-    elif [[ "${backend_v}" == "dialog" ]]; then
-      [[ -t 0 || -t 1 || -t 2 ]] && pick_v="${bin_v}"
-    elif [[ "${backend_v}" == "gum" ]]; then
-      # gum is a plain TUI: it needs a terminal and a tty
-      [[ -n "${TERM}" && ( -t 0 || -t 1 || -t 2 ) ]] && pick_v="${bin_v}"
-    elif guitool_display_check; then
-      pick_v="${bin_v}"
+  if [[ -z "${pick_v}" && " ${support_v} " == *" ${backend_v} "* ]]; then
+    if ! guitool_probe "${bin_v}" && [[ "${backend_v}" == "zenity" && " ${support_v} " == *" yad "* ]] ; then
+      # Never auto-install zenity: switch straight to yad when zenity is missing
+      el_warning "guitool: 'zenity' is not installed, switching to 'yad'"
+      bin_v="yad"
+      backend_v="yad"
+    fi
+    if guitool_probe "${bin_v}"; then
+      # use the requested tool only if its environment is really usable
+      # (dry-run never executes the tool, so no display/tty validation is done)
+      if [[ "${GUITOOL_DRY_RUN:-0}" == "1" ]] ; then
+        pick_v="${bin_v}"
+      elif [[ "${backend_v}" == "dialog" ]]; then
+        [[ -t 0 || -t 1 || -t 2 ]] && pick_v="${bin_v}"
+      elif [[ "${backend_v}" == "gum" ]]; then
+        # gum is a plain TUI: it needs a terminal and a tty
+        [[ -n "${TERM}" && ( -t 0 || -t 1 || -t 2 ) ]] && pick_v="${bin_v}"
+      elif guitool_display_check; then
+        pick_v="${bin_v}"
+      fi
     fi
   fi
   if [[ -z "${pick_v}" ]]; then
@@ -715,11 +764,26 @@ guitool_prepare(){
       pick_v="${tool_v}"
       break
     done
+    if [[ -z "${pick_v}" && "${GUITOOL_DRY_RUN:-0}" != "1" ]]; then
+      # Last resort before failing: install the appropriate default dependency (never zenity)
+      if [[ -n "${DISPLAY}" && " ${support_v} " == *" yad "* ]] && ! ( (( ${is_terminal:-0} )) && (( ${is_interactive:-0} )) ) ; then
+        if guitool_ensure_dep "yad" && guitool_probe "yad" && guitool_display_check ; then
+          pick_v="yad"
+        fi
+      fi
+      if [[ -z "${pick_v}" && " ${support_v} " == *" dialog "* ]] && [[ -t 0 || -t 1 || -t 2 ]] ; then
+        if guitool_ensure_dep "dialog" && guitool_probe "dialog" ; then
+          pick_v="dialog"
+        fi
+      fi
+    fi
     if [[ -z "${pick_v}" ]]; then
       el_error "guitool: no tool available for '${feature_v}' (needs one of: ${support_v})"
       return 1
     fi
-    el_warning "guitool: '${feature_v}' is not available with ${backend_v}, using ${pick_v} instead"
+    if [[ "${pick_v}" != "${backend_v}" ]] ; then
+      el_warning "guitool: '${feature_v}' is not available with ${backend_v}, using ${pick_v} instead"
+    fi
   fi
 
   # remember the resolution for the next calls of this process (skipped in

@@ -1801,7 +1801,7 @@ el_aptget_update(){
                     done
 
                     if ((is_failed)) && [[ "${DISPLAY}" = ":0.0" || "${DISPLAY}" = ":0" ]] ; then
-                        guitool error "${SOURCE}: $( eval_gettext "Wrong password" )"
+                        guitool --timeout=40 error "${SOURCE}: $( eval_gettext "Wrong password" )"
                     fi
 
                 else
@@ -2312,7 +2312,7 @@ el_sudo(){
             done
 
             if ((is_failed)) && [[ "${DISPLAY}" = ":0.0" || "${DISPLAY}" = ":0" ]] ; then
-                guitool error "$( eval_gettext "Wrong password" )"
+                guitool --timeout=40 error "$( eval_gettext "Wrong password" )"
             fi
         else
             if ((is_interactive)) ; then
@@ -3130,7 +3130,7 @@ el_group_add(){
             local message_wrong_password
             message_wrong_password="$( eval_gettext "Wrong password" )"
 
-            guitool error "$message_wrong_password"
+            guitool --timeout=40 error "$message_wrong_password"
         fi
 
 
@@ -3166,7 +3166,7 @@ el_group_add(){
                 local message_wrong_password
                 message_wrong_password="$( printf "$( eval_gettext "Wrong password" )" "" )"
 
-                guitool error "$message_wrong_password"
+                guitool --timeout=40 error "$message_wrong_password"
             fi
         fi
 
@@ -3492,7 +3492,7 @@ el_step_requires_fixme(){
         local _dummy
         _dummy="$( eval_gettext "Experimental or incomplete code detected. Report this to the Elive forums if necessary. Exiting now..." )"
         if [[ "${DISPLAY}" = ":0.0" || "${DISPLAY}" = ":0" ]] ; then
-            guitool warning "$( TEXTDOMAIN="elive-tools" eval_gettext "Experimental or incomplete code detected. Report this to the Elive forums if necessary. Exiting now..." )"
+            guitool --timeout=50 warning "$( TEXTDOMAIN="elive-tools" eval_gettext "Experimental or incomplete code detected. Report this to the Elive forums if necessary. Exiting now..." )"
         fi
         el_error "shell is not interactive, cannot run ${FUNCNAME}"
         exit 1
@@ -3717,7 +3717,7 @@ el_report_to_elive(){
                 local message_ask_email
                 # note: don't use "'" char in the messages or the functions will fail when using it with ZSH
                 message_ask_email="$( printf "$( eval_gettext "Error found in %s. Insert your email if you wish to inform Elive about this, allowing us to fix bugs automatically. We will contact you only if it's an important issue or if we need further details." )" "$(basename $0)" )"
-                conf_send_debug_reports_email="$( guitool entry "$message_ask_email" )"
+                conf_send_debug_reports_email="$( guitool --timeout=240 entry "$message_ask_email" )"
 
                 # set conf
                 if echo "$conf_send_debug_reports_email" | grep -qs "@.*\." ; then

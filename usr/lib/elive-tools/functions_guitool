@@ -2335,6 +2335,7 @@ guitool_dialog(){
           printf '%s\n' "${1}" >"${tmp_f}"
         elif [[ -n "${msg_v}" ]]; then
           printf '%s\n' "${msg_v}" >"${tmp_f}"
+          msg_v=""
         elif [[ ! -t 0 ]]; then
           cat >"${tmp_f}"
         else
@@ -2343,6 +2344,7 @@ guitool_dialog(){
         file_v="${tmp_f}"
       elif [[ -z "${file_v}" && -n "${msg_v}" ]]; then
         file_v="${msg_v}"
+        msg_v=""
       fi
       if [[ ! -r "${file_v}" ]]; then
         el_error "guitool: cannot read '${file_v}'"

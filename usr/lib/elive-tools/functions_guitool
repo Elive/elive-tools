@@ -104,11 +104,28 @@ guitool_run(){
   "$@"
 }
 
+# Detect SSH X11 forwarding so heavy GUI dialogs are avoided over the network
+guitool_is_ssh_x11(){
+  [[ -n "${DISPLAY:-}" ]] || return 1
+  if [[ -n "${SSH_CONNECTION:-}${SSH_CLIENT:-}${SSH_TTY:-}" ]] ; then
+    return 0
+  fi
+  case "${DISPLAY}" in
+    localhost:*|127.0.0.1:*) return 0 ;;
+  esac
+  return 1
+}
+
 #
 # set the default frontend
 #
 if [[ -n "${DISPLAY}" ]] ; then
-    GUITOOL_BACKEND="${GUITOOL_BACKEND:-${guitool:-yad}}"
+    if guitool_is_ssh_x11 ; then
+        # Over SSH X11 forwarding, always use dialog (avoid heavy GUI over the network)
+        GUITOOL_BACKEND="${GUITOOL_BACKEND:-${guitool:-dialog}}"
+    else
+        GUITOOL_BACKEND="${GUITOOL_BACKEND:-${guitool:-yad}}"
+    fi
 elif [[ -n "${TERM}" ]] ; then
     # without access to the graphical system use the basic TUI frontend:
     # gum, falling back to dialog when gum is not installed (auto-install happens on use)
@@ -390,10 +407,10 @@ guitool_ensure_dep(){
   local tool_v="${1}"
   case "${tool_v}" in
     yad)
-      # Only install yad when we have a reachable display and no interactive terminal fallback
-      if guitool_display_check && ! ( (( ${is_terminal:-0} )) && (( ${is_interactive:-0} )) ) ; then
+      # Install yad whenever we have a reachable local display (not SSH X11 forwarding)
+      if guitool_display_check && ! guitool_is_ssh_x11 ; then
         if ! el_dependencies_check "yad" >/dev/null 2>&1 ; then
-          el_warning "guitool: 'yad' is not installed and no interactive terminal fallback is available; installing 'yad'"
+          el_warning "guitool: 'yad' is not installed and a local display is available; installing 'yad'"
           el_dependencies_install "yad" || return 1
           guitool_probe_reset "yad"
           el_dependencies_check "yad" >/dev/null 2>&1 || return 1
@@ -402,8 +419,8 @@ guitool_ensure_dep(){
       fi
       ;;
     dialog)
-      # Install dialog when we are in a terminal/console and it is not installed
-      if [[ -t 0 || -t 1 || -t 2 ]] || (( ${is_terminal:-0} )) || (( ${is_console:-0} )) ; then
+      # Install dialog when we are in a terminal/console or over SSH X11 forwarding
+      if [[ -t 0 || -t 1 || -t 2 ]] || (( ${is_terminal:-0} )) || (( ${is_console:-0} )) || guitool_is_ssh_x11 ; then
         if ! el_dependencies_check "dialog" >/dev/null 2>&1 ; then
           el_warning "guitool: 'dialog' is not installed; installing 'dialog'"
           el_dependencies_install "dialog" || return 1
@@ -702,6 +719,12 @@ guitool_prepare(){
     *) el_warning "guitool: unknown tool '${backend_v}', using yad"; bin_v="yad"; backend_v="yad" ;;
   esac
 
+  # Over SSH X11 forwarding, force dialog whenever supported (avoid heavy GUI over the network)
+  if guitool_is_ssh_x11 && [[ " ${support_v} " == *" dialog "* ]] ; then
+    bin_v="dialog"
+    backend_v="dialog"
+  fi
+
   # per-process cache: the backend resolution is kept in _GUITOOL_RESOLVED_BACKEND,
   # keyed by the requested tool (_GUITOOL_RESOLVED_REQ), so repeated calls skip
   # the whole availability/usability work. The cache lives only for the
@@ -743,35 +766,42 @@ guitool_prepare(){
       return 1
     fi
     # preference scale: yad -> zenity -> gum -> dialog (starting at gum when
-    # there is no display); gum always falls back to dialog, and if there is
-    # no dialog either the final error below is returned
+    # there is no display); over SSH X11 forwarding always prefer dialog;
+    # gum always falls back to dialog, and if there is no dialog either the
+    # final error below is returned
     local chain_v="yad zenity gum dialog"
-    if [[ "${backend_v}" == "gum" ]] ; then
+    if guitool_is_ssh_x11 && [[ " ${support_v} " == *" dialog "* ]] ; then
+      chain_v="dialog"
+    elif [[ "${backend_v}" == "gum" ]] ; then
       chain_v="dialog"
     elif [[ -z "${DISPLAY}" ]] ; then
       chain_v="gum dialog"
     fi
-    for tool_v in ${chain_v}; do
-      [[ " ${support_v} " == *" ${tool_v} "* ]] || continue
-      guitool_probe "${tool_v}" || continue
-      if [[ "${tool_v}" == "dialog" || "${tool_v}" == "gum" ]]; then
-        [[ -t 0 || -t 1 || -t 2 ]] || continue
-      else
-        # never fall back to a graphical tool without a verified display
-        [[ -z "${gui_ok_v}" ]] && { guitool_display_check && gui_ok_v=1 || gui_ok_v=0; }
-        [[ "${gui_ok_v}" == "1" ]] || continue
+    # With a local DISPLAY, always try to install yad before falling back to TUI
+    if [[ -z "${pick_v}" && "${GUITOOL_DRY_RUN:-0}" != "1" && -n "${DISPLAY}" ]] && ! guitool_is_ssh_x11 \
+       && [[ " ${support_v} " == *" yad "* ]] && ! guitool_probe "yad" && ! guitool_probe "zenity" ; then
+      if guitool_ensure_dep "yad" && guitool_probe "yad" && guitool_display_check ; then
+        pick_v="yad"
       fi
-      pick_v="${tool_v}"
-      break
-    done
-    if [[ -z "${pick_v}" && "${GUITOOL_DRY_RUN:-0}" != "1" ]]; then
-      # Last resort before failing: install the appropriate default dependency (never zenity)
-      if [[ -n "${DISPLAY}" && " ${support_v} " == *" yad "* ]] && ! ( (( ${is_terminal:-0} )) && (( ${is_interactive:-0} )) ) ; then
-        if guitool_ensure_dep "yad" && guitool_probe "yad" && guitool_display_check ; then
-          pick_v="yad"
+    fi
+    if [[ -z "${pick_v}" ]]; then
+      for tool_v in ${chain_v}; do
+        [[ " ${support_v} " == *" ${tool_v} "* ]] || continue
+        guitool_probe "${tool_v}" || continue
+        if [[ "${tool_v}" == "dialog" || "${tool_v}" == "gum" ]]; then
+          [[ -t 0 || -t 1 || -t 2 ]] || continue
+        else
+          # never fall back to a graphical tool without a verified display
+          [[ -z "${gui_ok_v}" ]] && { guitool_display_check && gui_ok_v=1 || gui_ok_v=0; }
+          [[ "${gui_ok_v}" == "1" ]] || continue
         fi
-      fi
-      if [[ -z "${pick_v}" && " ${support_v} " == *" dialog "* ]] && [[ -t 0 || -t 1 || -t 2 ]] ; then
+        pick_v="${tool_v}"
+        break
+      done
+    fi
+    if [[ -z "${pick_v}" && "${GUITOOL_DRY_RUN:-0}" != "1" ]]; then
+      # Last resort before failing: install dialog if usable on a terminal
+      if [[ " ${support_v} " == *" dialog "* ]] && [[ -t 0 || -t 1 || -t 2 ]] ; then
         if guitool_ensure_dep "dialog" && guitool_probe "dialog" ; then
           pick_v="dialog"
         fi

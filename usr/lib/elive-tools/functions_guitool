@@ -50,7 +50,7 @@ GUITOOL_FALLBACK_YAD="${GUITOOL_FALLBACK_YAD:-1}"                 # 1 = warn and
 GUITOOL_WORKINGSTART_WANTED="${GUITOOL_WORKINGSTART_WANTED:-0}"   # 1 = re-show the working dialog after each dialog
 GUITOOL_NO_MARKUP="${GUITOOL_NO_MARKUP:-0}"
 GUITOOL_TIMEOUT="${GUITOOL_TIMEOUT:-}"
-GUITOOL_PULSE_INTERVAL="${GUITOOL_PULSE_INTERVAL:-1.0}"
+GUITOOL_PULSE_INTERVAL="${GUITOOL_PULSE_INTERVAL:-2.0}"
 
 # ---- shims, only when the Elive API is not loaded -----------------------------
 if ! command -v el_info >/dev/null 2>&1; then
@@ -348,7 +348,7 @@ ENVIRONMENT VARIABLES (short reference; prefer CLI arguments when available)
             handling "status|start|stop" and optional msg),
             GUITOOL_TIMEOUT (secs, yad adds countdown bar),
             GUITOOL_TIMEOUT_INDICATOR (yad: top|bottom|left|right),
-            GUITOOL_PULSE_INTERVAL (1.0), GUITOOL_EXTRA_OPTS (raw flags)
+            GUITOOL_PULSE_INTERVAL (2.0), GUITOOL_EXTRA_OPTS (raw flags)
   Size/pos: GUITOOL_WIDTH / GUITOOL_HEIGHT (px, 0=auto), GUITOOL_SIZE_PERCENT (50),
             GUITOOL_AUTO_SIZE (0=skip defaults), GUITOOL_CENTER (1|0, yad),
             GUITOOL_POSX / GUITOOL_POSY (yad, % of screen 0..100)
@@ -502,7 +502,7 @@ guitool_display_check(){
 #       EXAMPLE:  guitool_ticker "Working..." | yad --progress
 #===============================================================================
 guitool_ticker(){
-  local msg_v="${1}" interval_v="${GUITOOL_PULSE_INTERVAL:-1.0}" n_v=0 phrase_v
+  local msg_v="${1}" interval_v="${GUITOOL_PULSE_INTERVAL:-2.0}" n_v=0 phrase_v
   local phrases_a=()
 
   # the given text first, then the animation phrases (translated when they are
@@ -590,6 +590,7 @@ guitool_size_get(){
     text)     spec_v="48 72 416 374 720 704" ;;
     notebook) spec_v="44 66 416 374 640 660" ;;
     calendar) spec_v="24  0 224   0 272   0" ;;
+    progress) spec_v="40  0 340   0 560   0" ;;
     *)        spec_v="32  0 272   0 448   0" ;;
   esac
   read -r pw_v ph_v minw_v minh_v maxw_v maxh_v <<< "${spec_v}"
@@ -1102,12 +1103,12 @@ guitool_working(){
         el_add_on_exit "guitool_working stop"
       fi
 
-      GUITOOL_AUTO_SIZE=1 guitool_size_get msg
+      GUITOOL_AUTO_SIZE=1 guitool_size_get progress
       case "${GUITOOL_BACKEND}" in
         yad)
           opt_a=( --progress --pulsate --no-buttons --no-escape --text="${msg_v}" )
           if [[ "${GUITOOL_CENTER:-1}" == "1" ]]; then
-            opt_a+=( --geometry="$(guitool_size_get msg geometry)" )
+            opt_a+=( --geometry="$(guitool_size_get progress geometry)" )
           else
             opt_a+=( "${GUITOOL_SIZE_a[@]}" )
           fi
@@ -2219,6 +2220,7 @@ guitool_dialog(){
     file|files|dir|save)           size_v="file" ;;
     text|textfile|textedit|log)    size_v="text" ;;
     calendar)                      size_v="calendar" ;;
+    progress)                      size_v="progress" ;;
   esac
   guitool_size_get "${size_v}"
   msg_v="$(guitool_text "${msg_v}")"
@@ -2556,6 +2558,7 @@ guitool_dialog(){
       for a1_v in "${@}" ; do
         [[ "${a1_v}" == "pulsate" ]] && puls2_v=1
       done
+      [[ ${puls2_v} -eq 1 ]] && guitool_size_get progress
       if [[ "${GUITOOL_DRY_RUN:-0}" == "1" ]]; then
         # mirror the per-backend argument sets (dry-run prints them, nothing spawns)
         if [[ "${GUITOOL_BACKEND}" == "yad" ]]; then
